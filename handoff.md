@@ -1,6 +1,6 @@
 # Meridian ERP — Handoff
 
-*Last updated: 2026-12-01 · Session 78*
+*Last updated: 2026-12-01 · Session 78 (follow-up)*
 
 ---
 
@@ -41,6 +41,30 @@
 - Parked: staging deploy gate (S52, blocked on the Supabase project cap); Supabase Branching `main` record stuck in `MIGRATIONS_FAILED` (S52, not the prod database).
 
 **Gotcha:** Edit/Write are blocked on the base repo's worktrees. Write the file to the scratchpad and `cp` it in. Pull or branch from `origin/master` before reading this file (a stale checkout once stopped at Session 51).
+
+---
+
+## Session 78 follow-up - Plain-text guard errors, export apply pack, search_path pin, UI mutants (2026-12-01)
+
+**Master: `09f8dfe` (PR #199).** Still NOT applied to prod: export `202610271200`, import `202610271300`, audit-reserved `202610290900`. Schema and status are live (Session 77).
+
+**Merged this session (all after #195):**
+- **#196** handoff reconciled (real Session 77 kept, wrong "nothing applied" entry corrected).
+- **#197** `jcSchedDbText`: A2L01 / A2L03 / A2C02 guard errors show plain English in the predecessor toast and the job-save toast instead of raw DB text with uuids. Tests in `scripts/tests/ui/schedule-db-text.test.mjs`.
+- **#198** `supabase/apply-pack/`: `10_apply_export.sql`, `20_verify_export_rolled_back.sql` (ends in `RAISE EXCEPTION 'ROLLBACK_RESULT: PASS|FAIL'`, so nothing persists), `90_rollback_export.sql`. Proven on throwaway Postgres.
+- **#199** `job_sched_dfin` / `job_sched_dadd` now pin `search_path = public, pg_temp` in the status migration (advisor warning). `a2a_status` 1333 checks pass, 107/107 mutants caught. Side effect: pinned functions are not inlined (tiny, not hot). The apply-pack README (empty in #198) is filled in.
+
+**Prod fix still to apply (needs Supabase access and the owner's yes):**
+`ALTER FUNCTION job_sched_dfin(date) SET search_path = public, pg_temp;`
+`ALTER FUNCTION job_sched_dadd(date, bigint) SET search_path = public, pg_temp;`
+
+**UI mutants:** `node scripts/tests/ui/schedule-guard-text-mutate.mjs` covers the company_id save rule and the plain-text errors: 19/19 caught. Its first run found 2 survivors (case-insensitivity was only tested for one of three patterns); the test now checks all four messages upper-cased and padded. JS suite 304/304.
+
+**Blocked on the owner:** the 4-row read-only pre-check (live `job_audit_log` CHECK and policies, owner of `lock_job_baseline`, existing action_types) was run but the results were never pasted. Needed before export. Then apply order: advisor to-dos, export, import, audit-reserved, one at a time, each with a rolled-back simulated-identity test and `get_advisors`. The Supabase MCP was not connected in these sessions.
+
+**Housekeeping:** `a2a-sql-r2` worktree is locked and left; an empty `.worktrees/sp-fix` folder may remain (Windows refused to delete it).
+
+**Other offered, not started:** independent security review of the web import/replace code; JS export via `prepare_schedule_export`; window editing and Gantt nesting by `parent_task_id`; A2b/A2c; Phases B-D; owner live checks (Open schedule, ProjectLibre round trip, lawyer's agreement).
 
 ---
 

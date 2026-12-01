@@ -29,8 +29,10 @@ test("each guard message becomes plain text without ids", () => {
   for (const m of [A2L01, A2L03a, A2L03b, A2C02]) assert.ok(!/[0-9a-f]{8}-[0-9a-f]{4}/.test(jcSchedDbText(m)), "no uuid in the text");
 });
 test("matching ignores case and surrounding text", () => {
-  assert.ok(jcSchedDbText("ERROR: " + A2L01.toUpperCase() + " (hint)"));
-  assert.ok(jcSchedDbText("  " + A2C02 + "  "));
+  for (const m of [A2L01, A2L03a, A2L03b, A2C02]) {
+    assert.equal(jcSchedDbText("ERROR: " + m.toUpperCase() + " (hint)"), jcSchedDbText(m), "upper case: " + m.slice(0, 30));
+    assert.equal(jcSchedDbText("  " + m + "  "), jcSchedDbText(m), "padded: " + m.slice(0, 30));
+  }
 });
 test("any other message, and empty input, give null", () => {
   for (const m of ["", null, undefined, "HTTP 500", "permission denied for table job_tasks", "That would create a cycle", 42]) assert.equal(jcSchedDbText(m), null, String(m));
