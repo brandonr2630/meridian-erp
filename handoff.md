@@ -1,6 +1,6 @@
 # Meridian ERP — Handoff
 
-*Last updated: 2026-11-01 · Session 77*
+*Last updated: 2026-12-01 · Session 78*
 
 ---
 
@@ -41,6 +41,23 @@
 - Parked: staging deploy gate (S52, blocked on the Supabase project cap); Supabase Branching `main` record stuck in `MIGRATIONS_FAILED` (S52, not the prod database).
 
 **Gotcha:** Edit/Write are blocked on the base repo's worktrees. Write the file to the scratchpad and `cp` it in. Pull or branch from `origin/master` before reading this file (a stale checkout once stopped at Session 51).
+
+---
+
+## Session 78 - Pre-apply checks: mutants clean, company_id save fix (PR #195), KNOWN-LIMITS read (2026-12-01)
+
+**Master: `b931746` (PR #195).** No migration was applied in this session. Schema and status were applied on 2026-11-01 (Session 77, below); export, import and audit-reserved are still NOT applied.
+
+**Correction:** an earlier Session 77 entry (PR #194, 2026-11-19) said "nothing applied to prod". That was wrong because the 2026-11-01 handoff commit was never pushed. It is replaced by the Session 77 below; trust Session 77 for what is live.
+
+**Done:**
+- **PR #195 (merged, deployed):** `jcSaveJobData` no longer re-sends `company_id` on update (only the insert carries it). Found while checking pre-check (d): saving a job opened before a company switch could move it to the other company, and with the schema live it would fail with A2C02. New test in `scripts/tests/ui/work-orders-readonly.test.mjs` (fails on the old code); JS suite 300/300. Not reproduced in a browser.
+- **Mutants re-run on master `da96edd` (not re-run by #193):** `a2a_import` 154/154 caught (6 equivalent, with reasons), `phase_a_sql` 181/181 caught (4 equivalent). Zero survivors. A run takes hours; start Docker Desktop first.
+- **`KNOWN-LIMITS.md` read:** nothing lets one company see or change another's data and nothing blocks the next applies. Visible to users: A2L01 / A2L03 show a generic "could not save" until the UI maps them (small JS follow-up, not done).
+
+**Still open for the remaining applies (export, import, audit-reserved):** the owner's 5-row read-only pre-check is still useful for rows 2-4 (live `job_audit_log` CHECK and policies; owner of `lock_job_baseline`); rows 1 and 5 were covered by the schema and status pre-checks in Session 77. Then the Session 77 order: advisor to-dos, export, import, audit-reserved, each with the owner's yes.
+
+**Housekeeping:** merged worktrees were removed this session (see the list in the PR); `a2a-sql-r2` is locked and was left.
 
 ---
 
