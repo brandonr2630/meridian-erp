@@ -581,5 +581,20 @@
   "name": "r5 M-B: status: baseline_end not saturated",
   "find": "coalesce(max(job_sched_dfin(baseline_end)), v_due) INTO v_base_end",
   "replace": "coalesce(max(baseline_end), v_due) INTO v_base_end"
+ },
+ {
+  "name": "sp: job_sched_dfin has no pinned search_path",
+  "find": "LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = public, pg_temp AS $$\n  SELECT CASE WHEN p_d = DATE 'infinity'",
+  "replace": "LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$\n  SELECT CASE WHEN p_d = DATE 'infinity'"
+ },
+ {
+  "name": "sp: job_sched_dadd has no pinned search_path",
+  "find": "LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = public, pg_temp AS $$\n  SELECT CASE WHEN p_n >= 0",
+  "replace": "LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$\n  SELECT CASE WHEN p_n >= 0"
+ },
+ {
+  "name": "sp: job_sched_dadd pins a different search_path",
+  "find": "LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = public, pg_temp AS $$\n  SELECT CASE WHEN p_n >= 0",
+  "replace": "LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = pg_temp AS $$\n  SELECT CASE WHEN p_n >= 0"
  }
 ]

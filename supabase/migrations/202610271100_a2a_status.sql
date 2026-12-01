@@ -45,7 +45,7 @@
 --     to 2000-01-01..2100-12-31 on load (r2 M1), so an infinite one behaves as that bound there.
 -- Rollback restores the Phase A bodies of the two helpers and drops job_sched_dfin.
 CREATE OR REPLACE FUNCTION job_sched_dfin(p_d date) RETURNS date
-LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = public, pg_temp AS $$
   SELECT CASE WHEN p_d = DATE 'infinity' THEN DATE '5874897-12-31'
               WHEN p_d = DATE '-infinity' THEN DATE '4714-11-24 BC'
               ELSE p_d END $$;
@@ -53,7 +53,7 @@ REVOKE ALL ON FUNCTION job_sched_dfin(date) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION job_sched_dfin(date) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION job_sched_dadd(p_d date, p_n bigint) RETURNS date
-LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = public, pg_temp AS $$
   SELECT CASE WHEN p_n >= 0
               THEN CASE WHEN p_n > DATE '5874897-12-31' - x.d THEN DATE '5874897-12-31' ELSE x.d + p_n::integer END
               ELSE CASE WHEN p_n < DATE '4714-11-24 BC' - x.d THEN DATE '4714-11-24 BC' ELSE x.d + p_n::integer END END
