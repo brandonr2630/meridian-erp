@@ -1,6 +1,6 @@
 # Meridian ERP — Handoff
 
-*Last updated: 2026-11-19 · Session 77*
+*Last updated: 2026-12-01 · Session 78*
 
 ---
 
@@ -30,7 +30,9 @@
 8. Older: PO module live click-through (S48) and PO list search/pagination (S49); `www.erp` alias/cert (S51); rotate the ERP password; confirm the BMS Bar Stock cost in Job Config; watch for GreenGeeks WAF block recurrence (S47).
 
 **Claude-side, waiting on a go-ahead or a trigger:**
-- **A2a SQL (S73-S74): built, fixed after two independent attack reviews, uid counter done (X26), all gates green. MERGED to master as files in PR #187 (49a8ad3, 2026-10-29); NOT applied to prod** (`supabase/` and `scripts/` are not deployed and the PR touched no web file). **Update S76: M2 (#190) and E1 (#189, audit reserved actions) are also merged as files, and the JS Apply/Replace import is merged and deployed but dormant (#191). Still nothing applied to prod.** **Update S77: review rounds 3-6 of the A2a SQL are also merged as files (#193, 2026-10-31); the migrations in master now differ from what Session 74 describes. Re-read `supabase/tests/a2a_schema/KNOWN-LIMITS.md` before applying. Still nothing applied to prod.** The four migrations are `supabase/migrations/202610271000..1300_a2a_*.sql` (rollbacks in `supabase/rollbacks/`). See Session 74 for what is proven, the open item M2 and the prod pre-checks; E1 is closed as a separate migration in Session 75 (PR open, not applied).
+- **LIVE APPLY IN PROGRESS (S77, 2026-11-01): schema and status migrations are APPLIED to prod; export, import and audit-reserved are NOT.** Next: export (`202610271200`), then import (`202610271300`), then audit-reserved (`202610290900`), one at a time with the owner's yes, a rolled-back simulated-identity test and `get_advisors` after each. Details in Session 77.
+- **To do, security advisor warnings from the status apply (S77), low:** `public.job_sched_dfin` and `public.job_sched_dadd` are flagged `function_search_path_mutable` (WARN). Both are pure IMMUTABLE date helpers that read no tables, so no real exposure. Fix: `ALTER FUNCTION job_sched_dfin(date) SET search_path = public, pg_temp; ALTER FUNCTION job_sched_dadd(date, bigint) SET search_path = public, pg_temp;` on prod AND add `SET search_path = public, pg_temp` to both definitions in `202610271100_a2a_status.sql` (keep the a2a_status tests and rollback green) so file and database match. Not yet done. The same advisor list also shows one INFO (`job_schedule_uid_counter`: RLS on, no policy, intended) and older warnings that are not from A2a (`set_updated_at`, 15 callable SECURITY DEFINER helpers, leaked-password protection).
+- **A2a SQL (S73-S74): built, fixed after two independent attack reviews, uid counter done (X26), all gates green. MERGED to master as files in PR #187 (49a8ad3, 2026-10-29); NOT applied to prod** (`supabase/` and `scripts/` are not deployed and the PR touched no web file). **Update S76: M2 (#190) and E1 (#189, audit reserved actions) are also merged as files, and the JS Apply/Replace import is merged and deployed but dormant (#191). Still nothing applied to prod.** **Update S77 (2026-11-01): PR #193 (review fixes r3/r4/r5) merged as files; schema and status are now APPLIED to prod, the rest is not (see the first bullet above and Session 77).** The four migrations are `supabase/migrations/202610271000..1300_a2a_*.sql` (rollbacks in `supabase/rollbacks/`). See Session 74 for what is proven, the open item M2 and the prod pre-checks; E1 is closed as a separate migration in Session 75 (PR open, not applied).
 - **A2a, JS side DONE and merged (S71)**: link types FS/SS/FF/SF and task hierarchy in `jcSchedCompute` (PRs #175, #176), the MSPDI codec `schedule-msp.js` (#176), the read-only schedule window with Export XML and an import dry run (#177), and (S72) **Gantt arrows by link type** (#180, dormant until the migration adds `link_type`). **A2a still open:** (1) the SQL side, which needs **Docker** (not installed on the machine used in S71; install it first): the A2 migration (`link_type`, `msp_uid`, `parent_task_id` + cycle guard, depth cap), `job_schedule_status` rewritten with the same link-type and hierarchy rules as the JS (the 52+3 shared fixture cases must pass on SQL too: update `scripts/tests/schedule/sql-fixture-runner.mjs`, which does not pass `link_type` or the new `parent` key yet, so the new cases fail loudly against the old SQL), `prepare_schedule_export`, `import_job_schedule` (needs an independent attack review like D0d), all proven on throwaway Postgres with mutation checks and then applied to prod one step at a time; (2) window editing and Apply import once the RPCs exist; (3) audit row per export; (4) Gantt nesting by `parent_task_id` (summary rows, indent, collapse) once that column exists. Then **A2b** (resources, `task_id` on labour and equipment entries, `jcSaveJobData` change) and **A2c** (undo/redo).
 - A2 spec accepted (S71) and **recorded 2026-10-27 (S72, PR #179)**: roadmap row, sequencing steps 2a/2b/2c, decisions 24-25, risks, effort, X1 amendment and rules X24-X30 are in `00-overview.md` / `99-roadmap.md`, and the shared-codec note is at the top of `phase-d-client-portal.md`. Still to settle in the specs when their SQL is written: names of the Phase D agreement tables (X29), and the A2b table names are only reserved (`job_resources`, `job_task_assignments`).
 - Pre-existing, not from S72: `node scripts/verify-spec.mjs phase-a-schedule-v2.md` fails on master ("DROP in up-migration without a -- down section"; the Phase A spec embeds the migration executed in Session 61). Decide whether to fix the spec text or relax the check.
@@ -42,25 +44,43 @@
 
 ---
 
-## Session 77 - A2a SQL review rounds 3-6 merged as files (PR #193, 2026-10-31); handoff caught up (2026-11-19)
+## Session 78 - Pre-apply checks: mutants clean, company_id save fix (PR #195), KNOWN-LIMITS read (2026-12-01)
 
-**Master: `7cff12b` (PR #193).** #193 landed on 2026-10-31 after Session 76 and was not in this file until now. SQL only, no `index.html` change, **NOT applied to prod**.
+**Master: `b931746` (PR #195).** No migration was applied in this session. Schema and status were applied on 2026-11-01 (Session 77, below); export, import and audit-reserved are still NOT applied.
 
-**What #193 changed in `supabase/migrations/202610271000..1300_a2a_*.sql` (and the two rollbacks):**
-- `msp_uid`: API roles cannot write it, it cannot move between jobs, and the uid counter ignores implausible seeds (rule X26).
-- The company guard also covers `phase_id` and `depends_on`.
-- Links between a task and its own ancestor or descendant, and any link that closes a cycle through the hierarchy, are refused (A2L01-A2L03); the import pre-checks files. This keeps `job_schedule_status` on its fast path.
-- `job_schedule_status`: linear-time sweep for links into summary tasks (601 tasks / 599 links: 13.3 s to 35 ms), saturating date math, total on infinite dates. Output unchanged for finite dates (0 differences over 3,280 old-vs-new evaluations).
-- Export numbering cannot hand out a duplicate uid or stamp a uid onto a row that moved jobs.
-- Accepted limits are written up in `supabase/tests/a2a_schema/KNOWN-LIMITS.md`.
+**Correction:** an earlier Session 77 entry (PR #194, 2026-11-19) said "nothing applied to prod". That was wrong because the 2026-11-01 handoff commit was never pushed. It is replaced by the Session 77 below; trust Session 77 for what is live.
 
-**Proof recorded in the PR (throwaway Postgres, rollback + re-apply each):** phase_a_sql 381, a2a_schema 330, a2a_status 1326, a2a_export 118, a2a_import 624; shared fixture 55/55; combined stack with reverse rollbacks; three two-session concurrency scripts; JS suite 273/273.
+**Done:**
+- **PR #195 (merged, deployed):** `jcSaveJobData` no longer re-sends `company_id` on update (only the insert carries it). Found while checking pre-check (d): saving a job opened before a company switch could move it to the other company, and with the schema live it would fail with A2C02. New test in `scripts/tests/ui/work-orders-readonly.test.mjs` (fails on the old code); JS suite 300/300. Not reproduced in a browser.
+- **Mutants re-run on master `da96edd` (not re-run by #193):** `a2a_import` 154/154 caught (6 equivalent, with reasons), `phase_a_sql` 181/181 caught (4 equivalent). Zero survivors. A run takes hours; start Docker Desktop first.
+- **`KNOWN-LIMITS.md` read:** nothing lets one company see or change another's data and nothing blocks the next applies. Visible to users: A2L01 / A2L03 show a generic "could not save" until the UI maps them (small JS follow-up, not done).
 
-**Not re-run in #193:** the full import and phase_a_sql mutant sets. Re-run them before the prod apply (`node supabase/tests/d0c_common/mutate.mjs <family>`).
+**Still open for the remaining applies (export, import, audit-reserved):** the owner's 5-row read-only pre-check is still useful for rows 2-4 (live `job_audit_log` CHECK and policies; owner of `lock_job_baseline`); rows 1 and 5 were covered by the schema and status pre-checks in Session 77. Then the Session 77 order: advisor to-dos, export, import, audit-reserved, each with the owner's yes.
 
-**Still open (unchanged from Session 76):** the owner's 5-row read-only pre-check in the Supabase SQL Editor; then, with explicit go-ahead, apply one migration at a time with simulated-identity verification (schema, status, export, import, then audit-reserved); owner live checks (Open schedule, ProjectLibre round trip, lawyer's agreement); JS follow-ups (export via `prepare_schedule_export`, window editing, Gantt nesting by `parent_task_id`); A2b, A2c, Phases B-D.
+**Housekeeping:** merged worktrees were removed this session (see the list in the PR); `a2a-sql-r2` is locked and was left.
 
-**Housekeeping:** the root checkout `z-master` is 39 commits behind origin/master; merged worktrees still sit under `.worktrees/` (`handoff-s76` and `handoff-s77` join the list).
+---
+
+## Session 77 - Review fixes merged (PR #193); live apply started: schema and status APPLIED to prod (2026-11-01)
+
+**Master at the start of the apply: `7cff12b` (PR #193).** The owner approved each step in chat.
+
+**Merged as files (PR #193, branch `fix/a2a-review-r3`):** review rounds 3 to 5 on the A2a SQL. Medium 1 (uid counter seeding), Medium 2 (status function speed, topological sweep and slices), M-A / M-B (a link can no longer close a loop through the task hierarchy, A2L03; infinite dates no longer crash the status function), numbering UPDATEs in export re-check job and company. Four accepted Lows (L1 to L4) and the earlier accepted limits are written in plain language in `supabase/tests/a2a_schema/KNOWN-LIMITS.md`. The conflict with master's #190 was resolved by taking the branch version of the status migration (master's three cyclic-order test cases were kept and pass). Gates on the merged tree: phase_a_sql 381, a2a_schema 330, a2a_status 1332, a2a_export 118, a2a_import 624, d0c_audit_reserved 42, shared fixture 55/55, combined stack passed, three concurrency scripts OK, old-vs-new status comparison 3280 evaluations with 0 differences, JS 299/299.
+
+**Applied to prod (project `fcagxvjxfqqkmuposmcb`), via the Supabase MCP:**
+1. `a2a_schema` (file `202610271000_a2a_schema.sql`). Pre-checks: 8 tasks, 0 links, no cross-company or cross-job rows, no A2a objects. After: columns `link_type`, `msp_uid` (tasks and phases), `parent_task_id`; table `job_schedule_uid_counter` (RLS on, no policy); 9 functions and 8 triggers. Rolled-back test with simulated users: self-parent A2H04, hierarchy loop A2H02, link to own parent A2L01, link with another company's id A2C01, insert with `msp_uid` as `authenticated` A2U01, normal `SS` link and re-parent accepted; the update-`msp_uid` case hit 0 rows under RLS so it did not exercise the guard (the insert case did). Nothing persisted.
+2. `a2a_status` (file `202610271100_a2a_status.sql`). Before and after status for the 3 jobs with tasks was identical (Late -28 / At risk 0 / Late 6). Rolled-back test: link types FS, SS, FF, SF each moved the forecast end as expected, a parent task computed, an infinite "today" returned a status. Grants unchanged: `authenticated` and `service_role`, not `anon`.
+
+**NOT applied yet:** export `202610271200`, import `202610271300`, audit-reserved `202610290900` (E1). Nothing in the `audit_log` action list on prod has the five reserved actions yet.
+
+**Gotchas from this apply:**
+- The Supabase MCP needs the SQL text pasted in, so I sent the migrations WITHOUT their comments. The code is identical to the files, but the migration registry on prod shows the names `a2a_schema` and `a2a_status` with auto timestamps, not `202610271000` / `202610271100`. Keep that in mind for any later registry sync or `supabase db push`; the files in `supabase/migrations/` remain the source of truth.
+- `job_task_links` columns are `task_id` and `predecessor_id` (not `depends_on_task_id`); the older `job_tasks.depends_on` column also exists.
+- Use `EXCEPTION 'ROLLBACK_RESULT ...'` inside a DO block to run a test and discard it; the result comes back in the error message.
+
+**Next, in order:** (1) the two advisor to-dos in Open items; (2) plan then apply export, then import, then audit-reserved, each with the owner's yes and the same checks; (3) after the SQL is live: wire export to `prepare_schedule_export` and send `based_on` / `file_name` on import, audit row per export, Gantt nesting by `parent_task_id`, friendly UI text for A2L01 / A2L03 (today a generic error); (4) amend the spec payload text to match `toPayload`; (5) owner live checks (items 1 to 4, 7, 9); (6) A2b / A2c later. Optional decision: an infinite `due_date` now reads as the far end of the calendar rather than "no due date" (recommendation: leave).
+
+**Housekeeping:** the worktree `.worktrees/a2a-review-r3` and the older `a2a-sql*` / `handoff-s74*` / `handoff-s76` worktrees can be removed once nothing is needed from them.
 
 ---
 
