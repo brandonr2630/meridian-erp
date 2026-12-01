@@ -221,6 +221,7 @@ const MspCodec = (function () {
         if ((fmt === 19 || fmt === 20) && lagMin !== 0) { lagDays = 0; warn('lag-format', 'Links with a percentage lag were read with no lag.'); }
         if (lagDays < -30 || lagDays > 365) { lagDays = Math.max(-30, Math.min(365, lagDays)); warn('lag-clamped', 'Link lags outside -30..365 days were clamped.'); }
         if (pu == null || !Number.isInteger(pu)) { warn('link-dropped', 'Links to a missing task were dropped.'); continue; }
+        if (links.some(l => l.predUid === pu)) { warn('link-duplicate', 'Repeated links to the same predecessor were merged into the first one.'); continue; }   // the server refuses a task with the same predecessor twice
         links.push({ predUid: pu, type, lagDays });
       }
       let baseStart = null, baseEnd = null;
@@ -231,7 +232,7 @@ const MspCodec = (function () {
       const note = txt(tn, 'Notes');
       if (note && note !== subject) warn('notes-dropped', 'Task notes were not imported.');   // a note equal to the project subject is our own ownership notice
       rows.push({ uid, name: clean(txt(tn, 'Name')), level: Math.max(1, Math.floor(num(tn, 'OutlineLevel') || 1)), summaryFlag: num(tn, 'Summary') === 1,
-        milestoneFlag: num(tn, 'Milestone') === 1, start, startText: txt(tn, 'Start'), finish, hours: parseHours(txt(tn, 'Duration')),
+        milestoneFlag: num(tn, 'Milestone') === 1, start, startText: txt(tn, 'Start'), finishText: txt(tn, 'Finish'), finish, hours: parseHours(txt(tn, 'Duration')),
         percent: Math.max(0, Math.min(100, Math.round(num(tn, 'PercentComplete') || 0))), baselineStart: baseStart, baselineEnd: baseEnd, links, parentUid: null });
     }
     if (!rows.length) throw new MspError('no-tasks', 'The file has no tasks.');
@@ -252,12 +253,13 @@ const MspCodec = (function () {
       }
     }
     const hk = new Set(rows.filter(r => r.parentUid != null).map(r => r.parentUid));
-    let recomputed = 0;
+    let recomputed = 0, noDates = 0;
     const tasks = rows.map(r => {
       const isSummary = hk.has(r.uid);
       const isMilestone = !isSummary && (r.milestoneFlag || r.hours === 0);
       let s = r.start, e = r.finish;
-      if (!isSummary && s != null && e != null && e < s) { warn('dates-invalid', 'Tasks whose finish is before their start were imported without dates.'); s = null; e = null; }
+      const datesInvalid = !isSummary && s != null && e != null && e < s;
+      if (datesInvalid) { warn('dates-invalid', 'Tasks whose finish is before their start were imported without dates.'); s = null; e = null; }
       if (isMilestone && s != null) e = s;
       // A stored finish on a NON-working day (ProjectLibre leaves it stale across a calendar exception) is recomputed from the calendar;
       // a finish on a working day is kept: the file's dates stay authoritative.
@@ -266,10 +268,14 @@ const MspCodec = (function () {
         if (f != null && f !== e) { e = f; recomputed++; }
       }
       if (!isSummary && (s == null) !== (e == null)) { s = e = null; }
+      // A date the file gave but Meridian cannot use (missing partner, outside 2000-2100, unreadable) leaves the task without dates; say so.
+      // A finish before the start already warned above ('dates-invalid'); a summary row's dates are derived from its children.
+      if (!isSummary && s == null && !datesInvalid && ((r.startText || '') !== '' || (r.finishText || '') !== '')) noDates++;
       return { uid: r.uid, name: r.name, level: r.level, parentUid: r.parentUid, isSummary, isMilestone, start: s == null ? null : ymdOf(s), end: e == null ? null : ymdOf(e),
         percent: r.percent, baselineStart: r.baselineStart == null ? null : ymdOf(r.baselineStart), baselineEnd: r.baselineEnd == null ? null : ymdOf(r.baselineEnd),
         durationHours: r.hours, links: r.links };
     });
+    if (noDates) warn('dates-dropped', 'Tasks with a missing, unreadable or out-of-range start or finish were imported without dates.', noDates);
     if (recomputed) warn('finish-recomputed', 'Finish dates were recomputed from the file\'s working calendar (the stored finish was stale or inconsistent).', recomputed);
     if (useCal) warn('calendar-working-days', 'The file uses a working-day calendar; Meridian schedules in calendar days, so task spans may look longer here than in the file.');
 

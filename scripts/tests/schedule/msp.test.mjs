@@ -159,8 +159,8 @@ test("bad rows: UID 0, IsNull, duplicates, invalid dates, end before start, link
     `<Task><UID>4</UID><Name>backwards</Name><OutlineLevel>1</OutlineLevel><Start>2026-03-05T08:00:00</Start><Finish>2026-03-03T17:00:00</Finish></Task>` +
     `<Task><UID>5</UID><Name>year</Name><OutlineLevel>1</OutlineLevel><Start>1999-03-05T08:00:00</Start><Finish>2026-03-06T17:00:00</Finish></Task>` +
     task(6, "links", `<PredecessorLink><PredecessorUID>1</PredecessorUID><Type>1</Type><LinkLag>${480 * 10 * 1000}</LinkLag></PredecessorLink>` +
-      `<PredecessorLink><PredecessorUID>1</PredecessorUID><Type>3</Type><LinkLag>${-480 * 10 * 99}</LinkLag></PredecessorLink>` +
-      `<PredecessorLink><PredecessorUID>1</PredecessorUID><Type>9</Type></PredecessorLink><PredecessorLink><Type>1</Type></PredecessorLink>`))));
+      `<PredecessorLink><PredecessorUID>3</PredecessorUID><Type>3</Type><LinkLag>${-480 * 10 * 99}</LinkLag></PredecessorLink>` +
+      `<PredecessorLink><PredecessorUID>4</PredecessorUID><Type>9</Type></PredecessorLink><PredecessorLink><Type>1</Type></PredecessorLink>`))));
   assert.deepEqual(p.tasks.map((t) => t.uid), [1, 3, 4, 5, 6]);               // 0, the duplicate 1 and the IsNull row are gone
   assert.deepEqual([3, 4, 5].map((u) => [byUid(p, u).start, byUid(p, u).end]), [[null, null], [null, null], [null, null]]);
   assert.deepEqual(byUid(p, 6).links.map((l) => l.type + l.lagDays), ["FS365", "SS-30", "FS0"]);
@@ -309,4 +309,55 @@ test("the codec exports a frozen API and never touches Date", () => {
   assert.equal(C.parseDay("2026-02-30"), null);
   assert.equal(C.parseDay("2100-12-31") - C.parseDay("2000-01-01"), 36889);
   assert.equal(C.ymdOf(C.parseDay("2026-03-02") + 1), "2026-03-03");
+});
+
+// ---------- a task never has the same predecessor twice (the server refuses the whole file otherwise) ----------
+const pl = (uid, type, extra = "") => `<PredecessorLink><PredecessorUID>${uid}</PredecessorUID>${type == null ? "" : "<Type>" + type + "</Type>"}${extra}</PredecessorLink>`;
+test("repeated links to the same predecessor keep the first one and warn", () => {
+  const p = plain(C.parse(project(task(1, "A") + task(2, "B", pl(1, 1) + pl(1, 3) + pl(1, 0)))));
+  assert.equal(links(byUid(p, 2)), "1FS0");
+  const w = p.warnings.find((x) => x.code === "link-duplicate");
+  assert.ok(w, "a warning is raised");
+  assert.equal(w.count, 2, "two links were merged away");
+  assert.deepEqual(plain(C.toPayload(C.parse(project(task(1, "A") + task(2, "B", pl(1, 1) + pl(1, 3)))))).tasks[1].links.map((l) => l.pred_uid), [1]);
+});
+test("different predecessors, and the same predecessor on different tasks, are all kept", () => {
+  const p = plain(C.parse(project(task(1, "A") + task(2, "B") + task(3, "C", pl(1, 1) + pl(2, 3)) + task(4, "D", pl(1, 1)))));
+  assert.equal(links(byUid(p, 3)), "1FS0,2SS0");
+  assert.equal(links(byUid(p, 4)), "1FS0");
+  assert.ok(!codes(p).includes("link-duplicate"));
+});
+test("a repeated link with an unreadable predecessor is dropped, not merged", () => {
+  const p = plain(C.parse(project(task(1, "A") + task(2, "B", pl(1, 1) + "<PredecessorLink><Type>1</Type></PredecessorLink>"))));
+  assert.equal(links(byUid(p, 2)), "1FS0");
+  assert.ok(!codes(p).includes("link-duplicate"));
+});
+
+// ---------- dates that cannot be used are said so, not dropped silently ----------
+const dated = (uid, start, finish) => `<Task><UID>${uid}</UID><Name>T${uid}</Name><OutlineLevel>1</OutlineLevel>${start == null ? "" : "<Start>" + start + "</Start>"}${finish == null ? "" : "<Finish>" + finish + "</Finish>"}</Task>`;
+test("a task with only one usable date is imported without dates and warns", () => {
+  for (const [s, f] of [["2026-03-02T08:00:00", "2101-01-01T08:00:00"], ["2026-03-02T08:00:00", null], [null, "2026-03-02T17:00:00"], ["2026-03-02T08:00:00", "not a date"]]) {
+    const p = plain(C.parse(project(dated(1, s, f))));
+    assert.deepEqual([byUid(p, 1).start, byUid(p, 1).end], [null, null], String(s) + " / " + String(f));
+    const w = p.warnings.find((x) => x.code === "dates-dropped");
+    assert.ok(w, "warns for " + String(s) + " / " + String(f));
+    assert.equal(w.count, 1);
+  }
+});
+test("two unreadable dates also warn, and several tasks are counted", () => {
+  const p = plain(C.parse(project(dated(1, "1999-01-01T08:00:00", "1999-01-02T08:00:00") + dated(2, "x", "y") + dated(3, "2026-03-02T08:00:00", "2026-03-03T17:00:00"))));
+  assert.equal(p.warnings.find((x) => x.code === "dates-dropped").count, 2);
+  assert.equal(byUid(p, 3).start, "2026-03-02");
+});
+test("no warning for tasks with no dates at all, valid dates, summary rows, or finish before start", () => {
+  const nodates = plain(C.parse(project(dated(1, null, null))));
+  assert.ok(!codes(nodates).includes("dates-dropped"));
+  const ok = plain(C.parse(project(dated(1, "2026-03-02T08:00:00", "2026-03-03T17:00:00"))));
+  assert.ok(!codes(ok).includes("dates-dropped"));
+  const child = dated(2, "2026-03-02T08:00:00", "2026-03-03T17:00:00").replace("<OutlineLevel>1", "<OutlineLevel>2");
+  const summary = plain(C.parse(project(dated(1, "x", "y") + child)));
+  assert.ok(byUid(summary, 1).isSummary);
+  assert.ok(!codes(summary).includes("dates-dropped"), "a summary row's own dates are derived, so they are never reported");
+  const back = plain(C.parse(project(dated(1, "2026-03-05T08:00:00", "2026-03-02T17:00:00"))));
+  assert.ok(codes(back).includes("dates-invalid") && !codes(back).includes("dates-dropped"), "finish before start keeps its own warning only");
 });
