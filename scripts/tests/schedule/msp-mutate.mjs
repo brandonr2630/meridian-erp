@@ -38,7 +38,7 @@ const MUTANTS = [
   ["entities decoded twice", "return { amp: '&', lt: '<', gt: '>', quot: '\"', apos: \"'\" }[e];", "return { amp: '&', lt: '<', gt: '>', quot: '\"', apos: \"'\" }[e] + ''.replace('', '') + (e === 'amp' ? 'amp;' : '');"],
   ["impossible dates accepted", "return ymdOf(n) === m[1] + '-' + m[2] + '-' + m[3] ? n : null;", "return n;"],
   ["year range widened", "if (y < 2000 || y > 2100 || mo < 1", "if (y < 1900 || y > 2100 || mo < 1"],
-  ["finish before start kept", "&& e < s) {", "&& false) {"],
+  ["finish before start kept", "&& e != null && e < s;", "&& e != null && false;"],
   ["zero-duration leaves are not milestones", "(r.milestoneFlag || r.hours === 0)", "(r.milestoneFlag)"],
   ["milestone end not pinned to its start", "if (isMilestone && s != null) e = s;", ""],
   ["outline: equal levels nest", "stack[stack.length - 1].level >= r.level", "stack[stack.length - 1].level > r.level"],
@@ -71,6 +71,19 @@ const MUTANTS = [
   ["build: unknown link type accepted", "if (code === undefined) throw", "if (false) throw"],
   ["build: UID 0 accepted", "r.uid <= 0 ||", ""],
   ["notes of our own notice reported", "if (note && note !== subject)", "if (note)"],
+  ["duplicate links are kept", "if (links.some(l => l.predUid === pu)) {", "if (false) {"],
+  ["every link counts as a duplicate", "if (links.some(l => l.predUid === pu)) {", "if (links.length) {"],
+  ["duplicate check on the wrong field", "if (links.some(l => l.predUid === pu)) {", "if (links.some(l => l.type === type)) {"],
+  ["duplicate links merged without a warning", "warn('link-duplicate', 'Repeated links to the same predecessor were merged into the first one.'); continue;", "continue;"],
+  ["duplicate link kept after the warning", "merged into the first one.'); continue; }", "merged into the first one.'); }"],
+  ["dropped dates are not reported", "if (noDates) warn('dates-dropped',", "if (false) warn('dates-dropped',"],
+  ["dropped-dates count is wrong", "'Tasks with a missing, unreadable or out-of-range start or finish were imported without dates.', noDates)", "'Tasks with a missing, unreadable or out-of-range start or finish were imported without dates.', 1)"],
+  ["summary rows reported for dropped dates", "if (!isSummary && s == null && !datesInvalid &&", "if (s == null && !datesInvalid &&"],
+  ["finish before start reported twice", "if (!isSummary && s == null && !datesInvalid &&", "if (!isSummary && s == null &&"],
+  ["every dateless task is reported", "((r.startText || '') !== '' || (r.finishText || '') !== '')) noDates++;", "true) noDates++;"],
+  ["finish text ignored", "((r.startText || '') !== '' || (r.finishText || '') !== ''))", "((r.startText || '') !== ''))"],
+  ["start text ignored", "((r.startText || '') !== '' || (r.finishText || '') !== ''))", "((r.finishText || '') !== ''))"],
+  ["finish text never recorded", "finishText: txt(tn, 'Finish'), finish,", "finishText: null, finish,"],
 ];
 
 function runTests(src) {
