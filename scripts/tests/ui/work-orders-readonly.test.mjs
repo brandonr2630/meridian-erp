@@ -102,3 +102,10 @@ test("every New / Save / Duplicate button in the markup is covered by the select
   const found = sel.map((s) => markup.split(s).length - 1);
   assert.deepEqual(found, [1, 3, 2], "if a button was added or removed, review jcApplyWriteAccess");
 });
+test("saving a work order never re-sends company_id on update; only a new job gets the current company", () => {
+  const body = fnBody("jcSaveJobData");
+  const record = body.slice(body.indexOf("const jobRecord = {"), body.indexOf("};", body.indexOf("const jobRecord = {")));
+  assert.ok(!/company_id/.test(record), "the record shared by insert and update must not carry company_id");
+  assert.ok(body.includes("await sbPatchChecked('jobs', savedId, jobRecord);"), "update sends the record as is");
+  assert.ok(body.includes("await sbPost('jobs', { company_id: currentCompany.id, ...jobRecord });"), "insert adds the current company");
+});

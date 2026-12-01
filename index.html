@@ -10233,8 +10233,9 @@ async function jcSaveJobData(data, jobId) {
     const noEl = document.getElementById('jc-job-no-display');
     if (noEl) noEl.textContent = data.jobNo;
   }
+  // company_id is sent only when the job is created: re-sending it on update would move a job to whichever company is selected now
+  // (and a job that has a schedule cannot change company, A2C02).
   const jobRecord = {
-    company_id:      currentCompany.id,
     job_no:          data.jobNo,
     job_category:    data.category,
     job_type:        data.jobType     || null,
@@ -10273,7 +10274,7 @@ async function jcSaveJobData(data, jobId) {
   if (savedId) {
     await sbPatchChecked('jobs', savedId, jobRecord);
   } else {
-    const rows = await sbPost('jobs', jobRecord);
+    const rows = await sbPost('jobs', { company_id: currentCompany.id, ...jobRecord });
     savedId = rows[0].id;
   }
   await Promise.all(['labour_entries','equipment_entries','material_entries','consumable_entries','hardware_entries','tooling_entries','subcontractor_entries']
