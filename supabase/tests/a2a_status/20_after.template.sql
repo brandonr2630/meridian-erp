@@ -391,6 +391,9 @@ BEGIN
   PERFORM t_expect('r4: struct: job_sched_dadd is IMMUTABLE SQL, executable by authenticated and service_role only',
     (SELECT provolatile::text || (SELECT lanname FROM pg_language l WHERE l.oid = prolang) || has_function_privilege('authenticated', oid, 'EXECUTE')::text || has_function_privilege('service_role', oid, 'EXECUTE')::text
         || has_function_privilege('anon', oid, 'EXECUTE')::text FROM pg_proc WHERE proname = 'job_sched_dadd'), 'isqltruetruefalse');
+  PERFORM t_expect('search_path: job_sched_dfin and job_sched_dadd pin search_path = public, pg_temp (security advisor function_search_path_mutable)',
+    (SELECT string_agg(proname || '=' || coalesce(array_to_string(proconfig, ','), 'none'), ';' ORDER BY proname) FROM pg_proc
+      WHERE proname IN ('job_sched_dfin', 'job_sched_dadd')), 'job_sched_dadd=search_path=public, pg_temp;job_sched_dfin=search_path=public, pg_temp');
   PERFORM t_expect('r4: dadd: equals d + n when in range (forward, backward, zero)',
     job_sched_dadd(DATE '2026-03-01', 10)::text || job_sched_dadd(DATE '2026-03-01', -10)::text || job_sched_dadd(DATE '2026-03-01', 0)::text, '2026-03-112026-02-192026-03-01');
   PERFORM t_expect('r4: dadd: saturates at the last day 5874897-12-31 (just in range, one over, far over)',
