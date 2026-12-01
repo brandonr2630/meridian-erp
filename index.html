@@ -9654,6 +9654,14 @@ function jcPredChange(taskId, otherId, on) {
     await jcSetPredecessors(taskId, on ? (cur.includes(otherId) ? cur : cur.concat(otherId)) : cur.filter(x => x !== otherId));
   });
 }
+// Plain-language text for the schedule database guards (A2L01, A2L03, A2C02); null for any other message.
+function jcSchedDbText(msg) {
+  const m = String(msg || '');
+  if (/a link cannot join a task and its own ancestor or descendant/i.test(m)) return 'A task cannot depend on its own parent task or one of its sub-tasks.';
+  if (/dependency cycle through the task hierarchy/i.test(m)) return 'That would create a circular dependency through the task hierarchy.';
+  if (/cannot change the company of a job that has a schedule/i.test(m)) return 'This job has a schedule, so it cannot be moved to another company.';
+  return null;
+}
 // Diff the wanted predecessor list against the current links: POST new, DELETE removed, mirror the FIRST into depends_on.
 async function jcSetPredecessors(id, wanted) {
   const t = jcTasks.find(x => x.id === id); if (!t || !jcCanEditTasks()) return false;
@@ -9679,8 +9687,8 @@ async function jcSetPredecessors(id, wanted) {
     const first = ordered[0] || null;
     if (first !== (t.depends_on || null)) { await sbPatchChecked('job_tasks', id, { depends_on: first }); t.depends_on = first; }
   } catch (e) {
-    const msg = String((e && e.message) || e), cyc = /cycle/i.test(msg);
-    showToast(cyc ? 'That would create a circular dependency; the change was reverted.' : 'Failed to save predecessors: ' + msg, cyc ? 'warn' : 'error');
+    const msg = String((e && e.message) || e), plain = jcSchedDbText(msg), cyc = /cycle/i.test(msg) || !!plain;
+    showToast(plain ? plain + ' The change was reverted.' : cyc ? 'That would create a circular dependency; the change was reverted.' : 'Failed to save predecessors: ' + msg, cyc ? 'warn' : 'error');
     if (wrote || !cyc) await jcLoadTasks(); else jcRenderTaskRows();
     return false;
   }
@@ -10222,7 +10230,7 @@ async function jcSaveJob() {
     await jcLoadDashboard();
   } catch(err) {
     console.error('jcSaveJob:', err);
-    showToast('✗ Save failed: ' + (err.message || err), 'error');
+    showToast('✗ Save failed: ' + (jcSchedDbText(err && err.message) || err.message || err), 'error');
   }
 }
 async function jcSaveJobData(data, jobId) {
