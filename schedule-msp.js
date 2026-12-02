@@ -109,7 +109,7 @@ const MspCodec = (function () {
   const kids = (node, name) => node.c.filter(c => c.n === name);
   const txt = (node, name) => { const k = node && kid(node, name); return k ? k.t.trim() : null; };
   const num = (node, name) => { const s = txt(node, name); if (s == null || s === '') return null; const v = Number(s); return Number.isFinite(v) ? v : null; };
-  const clean = (s, max) => String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, max == null ? LIMITS.nameLen : max);
+  const clean = (s, max) => String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g, '').replace(/\s+/g, ' ').trim().slice(0, max == null ? LIMITS.nameLen : max);   // bidi and zero-width controls go too (the server strips the same ones), so a name cannot show reversed
 
   function clock(s) {                                            // 'HH:MM:SS' or '...THH:MM:SS' -> minutes after midnight, or null
     const m = /(?:^|T)(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(s == null ? '' : s).trim());

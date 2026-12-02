@@ -361,3 +361,13 @@ test("no warning for tasks with no dates at all, valid dates, summary rows, or f
   const back = plain(C.parse(project(dated(1, "2026-03-05T08:00:00", "2026-03-02T17:00:00"))));
   assert.ok(codes(back).includes("dates-invalid") && !codes(back).includes("dates-dropped"), "finish before start keeps its own warning only");
 });
+
+test("names lose bidirectional and zero-width controls (as the server does), so a preview cannot show reversed text", () => {
+  const dirty = "a\u202Eb\u2066c\u2069d\u200Fe\u061Cf\u200Bg\uFEFFh\u2060i\u00ADj\u202Ak\u202Dl\u2028m\u206Fn";
+  const p = C.parse(project(task(1, dirty) + task(2, "plain \u00E9 text")));
+  assert.equal(p.tasks[0].name, "abcdefghijklmn");
+  assert.equal(p.tasks[1].name, "plain \u00E9 text", "ordinary non-ASCII letters stay");
+  const mp = C.parse(project(task(1, "x"), "<Manager>m\u202Ee</Manager><Name>n\u202Ef</Name>"));
+  assert.equal(mp.project.manager, "me");
+  assert.equal(mp.project.name, "nf");
+});

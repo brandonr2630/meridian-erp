@@ -46,7 +46,7 @@ const MUTANTS = [
   ["oversized import read anyway", "if (file.size > SCHED_WIN_MAX_BYTES) {", "if (false) {"],
   ["unreadable file shows the raw error", "'The file could not be read.'", "String(e)"],
   ["temporary-UID export treated as our own", "p.manager !== SCHED_WIN_MARKER", "true"],
-  ["any file treated as from this job", "p.uid && p.uid === schedWin.job.id &&", "true &&"],
+  ["any file treated as from this job", "p.uid && String(p.uid).toLowerCase() === String(schedWin.job.id).toLowerCase() &&", "p.uid && true &&"],
   ["import preview not capped", "all.slice(0, 200)", "all"],
   ["zoom accepts anything", "schedWin.zoom = JC_GANTT_ZOOM[v] ? v : 'Day';", "schedWin.zoom = v;"],
   ["Gantt ignores the zoom", "const px = JC_GANTT_ZOOM[w.zoom] || JC_GANTT_ZOOM.Day, today = jcGanttToday();", "const px = JC_GANTT_ZOOM.Day, today = jcGanttToday();"],
@@ -117,6 +117,8 @@ const MUTANTS = [
   ["apply: zero counted as singular", "(+n === 1 ? '' : 's')", "(+n <= 1 ? '' : 's')"],
   ["apply: the reason field loses the app field style", "<div class=\"field\"><label class=\"field-label\" for=\"sw-reason\">", "<div><label for=\"sw-reason\">"],
   ["apply: the reason field is not limited","maxlength=\"${SCHED_WIN_REASON_MAX}\" ",""],
+  ["own export: file id not lower-cased", "String(p.uid).toLowerCase() === String(schedWin.job.id).toLowerCase()", "String(p.uid) === String(schedWin.job.id).toLowerCase()"],
+  ["own export: work order id not lower-cased", "String(p.uid).toLowerCase() === String(schedWin.job.id).toLowerCase()", "String(p.uid).toLowerCase() === String(schedWin.job.id)"],
 ];
 
 function runTests(src) {

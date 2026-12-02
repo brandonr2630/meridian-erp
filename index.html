@@ -9518,7 +9518,7 @@ function schedWinImportRender() {
   if (!imp.parsed && !imp.error && !imp.result) html += '<div class="sw-dim">Reading the file…</div>';
   if (imp.error) html += `<div class="sw-err">${schedWinEsc(imp.error)}</div>`;
   if (imp.payload) {
-    const s = schedWinImportSummary(imp.payload), p = imp.parsed.project, own = schedWin.job && p.uid && p.uid === schedWin.job.id && p.manager !== SCHED_WIN_MARKER;
+    const s = schedWinImportSummary(imp.payload), p = imp.parsed.project, own = !!(schedWin.job && p.uid && String(p.uid).toLowerCase() === String(schedWin.job.id).toLowerCase() && p.manager !== SCHED_WIN_MARKER);
     html += `<div class="sw-imp-sum">${schedWinEsc(s.phases)} phase${s.phases === 1 ? '' : 's'} · ${schedWinEsc(s.tasks)} task${s.tasks === 1 ? '' : 's'} (${schedWinEsc(s.milestones)} milestone${s.milestones === 1 ? '' : 's'}, ${schedWinEsc(s.summaries)} summary) · ` +
       `${schedWinEsc(s.links)} link${s.links === 1 ? '' : 's'} (FS ${schedWinEsc(s.types.FS)}, SS ${schedWinEsc(s.types.SS)}, FF ${schedWinEsc(s.types.FF)}, SF ${schedWinEsc(s.types.SF)}) · ${schedWinEsc(s.resources)} resource${s.resources === 1 ? '' : 's'}</div>`;
     html += `<div class="sw-imp-src">${own ? 'Exported from this work order.' : 'Not exported from this work order (or exported without stable IDs): Merge is not available.'}</div>`;
