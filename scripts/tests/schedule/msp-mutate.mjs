@@ -33,7 +33,7 @@ const MUTANTS = [
   ["UID 0 kept", "uid <= 0 ||", "uid < 0 ||"],
   ["IsNull rows kept", "|| num(tn, 'IsNull') === 1) { if (uid !== 0)", "|| false) { if (uid !== 0)"],
   ["duplicate UIDs kept", "if (seen.has(uid)) {", "if (false) {"],
-  ["control characters kept in names", ".replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, '').replace(/\\s+/g, ' ')", ".replace(/\\s+/g, ' ')"],
+  ["control characters kept in names", "[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F\\u00AD", "[\\u00AD"],
   ["name cap 1000", ".slice(0, max == null ? LIMITS.nameLen : max)", ".slice(0, 1000)"],
   ["entities decoded twice", "return { amp: '&', lt: '<', gt: '>', quot: '\"', apos: \"'\" }[e];", "return { amp: '&', lt: '<', gt: '>', quot: '\"', apos: \"'\" }[e] + ''.replace('', '') + (e === 'amp' ? 'amp;' : '');"],
   ["impossible dates accepted", "return ymdOf(n) === m[1] + '-' + m[2] + '-' + m[3] ? n : null;", "return n;"],
@@ -84,6 +84,16 @@ const MUTANTS = [
   ["finish text ignored", "((r.startText || '') !== '' || (r.finishText || '') !== ''))", "((r.startText || '') !== ''))"],
   ["start text ignored", "((r.startText || '') !== '' || (r.finishText || '') !== ''))", "((r.finishText || '') !== ''))"],
   ["finish text never recorded", "finishText: txt(tn, 'Finish'), finish,", "finishText: null, finish,"],
+  ["bidi and zero-width controls kept", "\\u007F\\u00AD\\u061C\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\uFEFF]/g", "\\u007F]/g"],
+  ["soft hyphen kept", "\\u007F\\u00AD\\u061C", "\\u007F\\u061C"],
+  ["Arabic letter mark kept", "\\u00AD\\u061C\\u200B", "\\u00AD\\u200B"],
+  ["zero-width range stops one short", "\\u200B-\\u200F", "\\u200B-\\u200E"],
+  ["zero-width range starts one late", "\\u200B-\\u200F", "\\u200C-\\u200F"],
+  ["embeddings range shortened at the start", "\\u2028-\\u202E", "\\u202B-\\u202E"],
+  ["embeddings range shortened at the end", "\\u2028-\\u202E", "\\u2028-\\u202D"],
+  ["isolates range shortened at the end", "\\u2060-\\u206F", "\\u2060-\\u206E"],
+  ["isolates range shortened at the start", "\\u2060-\\u206F", "\\u2061-\\u206F"],
+  ["byte order mark kept", "\\u206F\\uFEFF]", "\\u206F]"],
 ];
 
 function runTests(src) {

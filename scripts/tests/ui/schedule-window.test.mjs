@@ -297,6 +297,40 @@ test("import: our own export is recognised only when it has stable IDs (not the 
   await t.api.schedWinImportFile({ name: "b.xml", size: temp.length, text: async () => temp });
   assert.ok(t.els["sw-import-panel"].innerHTML.includes("Not exported from this work order"));
 });
+test("import: the work order id matches whatever its letter case in the file", async () => {
+  const t = load({ data: okData() });
+  t.api.setJob(JOB); await t.api.loadScheduleWindow();
+  const m = t.api.schedWinBuildModel(t.api.schedWin.job, tasks, phases, links);
+  const stable = t.api.MspCodec.build(m), id = String(t.api.schedWin.job.id);
+  const upper = stable.replace("<UID>" + id + "</UID>", "<UID>" + id.toUpperCase() + "</UID>");
+  assert.notEqual(upper, stable, "the project UID was upper-cased");
+  await t.api.schedWinImportFile({ name: "u.xml", size: upper.length, text: async () => upper });
+  assert.ok(t.els["sw-import-panel"].innerHTML.includes("Exported from this work order"));
+  const modes = t.api.schedWinImportModes(t.api.schedWin.imp.parsed, t.api.schedWin.job, true, true);
+  assert.equal(modes.find((x) => x.id === "merge").ok, true, "the preview label and the Merge option agree");
+});
+test("import: a work order id in upper case still matches a file written in lower case", async () => {
+  const t = load({ data: okData() });
+  t.api.setJob(JOB); await t.api.loadScheduleWindow();
+  const m = t.api.schedWinBuildModel(t.api.schedWin.job, tasks, phases, links);
+  const stable = t.api.MspCodec.build(m), id = String(t.api.schedWin.job.id);
+  t.api.schedWin.job = Object.assign({}, t.api.schedWin.job, { id: id.toUpperCase() });
+  assert.notEqual(t.api.schedWin.job.id, id);
+  await t.api.schedWinImportFile({ name: "l.xml", size: stable.length, text: async () => stable });
+  assert.ok(t.els["sw-import-panel"].innerHTML.includes("Exported from this work order"));
+});
+test("import: a file written for another work order is not ours, whatever its id looks like", async () => {
+  const t = load({ data: okData() });
+  t.api.setJob(JOB); await t.api.loadScheduleWindow();
+  const m = t.api.schedWinBuildModel(t.api.schedWin.job, tasks, phases, links);
+  const stable = t.api.MspCodec.build(m), id = String(t.api.schedWin.job.id);
+  const other = stable.replace("<UID>" + id + "</UID>", "<UID>11111111-2222-4333-8444-555555555555</UID>");
+  assert.notEqual(other, stable, "the project UID was replaced");
+  await t.api.schedWinImportFile({ name: "o.xml", size: other.length, text: async () => other });
+  assert.ok(t.els["sw-import-panel"].innerHTML.includes("Not exported from this work order"));
+  const modes = t.api.schedWinImportModes(t.api.schedWin.imp.parsed, t.api.schedWin.job, true, true);
+  assert.equal(modes.find((x) => x.id === "merge").ok, false, "Merge is refused for a foreign file");
+});
 test("import: rejected files show the codec's message and no preview", async () => {
   const t = load({ data: okData() });
   t.api.setJob(JOB); await t.api.loadScheduleWindow();
