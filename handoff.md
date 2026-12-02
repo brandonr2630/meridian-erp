@@ -1,6 +1,6 @@
 # Meridian ERP — Handoff
 
-*Last updated: 2026-12-02 · Session 78 (follow-up 2, closed)*
+*Last updated: 2026-12-02 · Session 78 (follow-up 3)*
 
 ---
 
@@ -44,23 +44,27 @@
 
 ---
 
-## Session 78 follow-up 2 - Import security review, codec fixes (PRs #201, #203) (2026-12-02)
+## Session 78 follow-up 2 - Import security review, codec fixes, web export with stable UIDs (PRs #201-#205) (2026-12-02)
 
-**Master: `1a4436f` (PR #203).** Still NOT applied to prod: export `202610271200`, import `202610271300`, audit-reserved `202610290900`, and the two `ALTER FUNCTION ... SET search_path` statements from the previous entry. Schema and status are live (Session 77).
+**Master: `c62e8e4` (PR #205).** Still NOT applied to prod: export `202610271200`, import `202610271300`, audit-reserved `202610290900`, and the two `ALTER FUNCTION ... SET search_path` statements from the previous entry. Schema and status are live (Session 77).
 
 **Merged:**
 - **#200** UI mutation check for the company_id save rule and the plain-text guard errors (`scripts/tests/ui/schedule-guard-text-mutate.mjs`, 19/19), plus the previous handoff entry.
 - **#201** `schedule-msp.js`: repeated links to the same predecessor keep the first and warn (`link-duplicate`; the server refuses a task with the same predecessor twice, so the whole file used to fail). A task left without dates because one date was missing, unreadable or outside 2000-2100 now warns (`dates-dropped`) instead of losing both dates silently. 6 new tests, 13 new mutants (msp-mutate 70/70), JS suite 310/310. Deployed with master; not checked in a browser.
 - **#202** this handoff entry (first version).
 - **#203** the two cosmetic findings from the review. `clean()` in the codec also strips bidi and zero-width controls (U+00AD, U+061C, U+200B-200F, U+2028-202E, U+2060-206F, U+FEFF; the server strips the same set), so a preview cannot show a reversed name. The import preview compares the project UID with the work order id ignoring case, matching Merge. 3 tests (failing before), 12 mutants: `msp-mutate.mjs` 80/80, `schedule-window-mutate.mjs` 105/105 (the first run found 2 survivors, closed with a foreign-file test and an upper-case-id test). JS suite 314/314. Deployed with master; not checked in a browser.
+- **#204** corrects this handoff entry after #203.
+- **#205** `schedWinExport` (schedule window, Export XML) now calls `prepare_schedule_export(job, 'staff')` first and writes the permanent MSP UIDs with NO read-only marker, so the same work order can Merge the file back (the import preview recognises it as its own). The UIDs are read back with `select=id,msp_uid` for the job; a phase or task without a UID, a repeated, non-integer or non-positive UID stops the export ("Reload the schedule, then export again"). Only a missing function (`could not find the function`, `PGRST202`, `does not exist`, `HTTP 404`) falls back to the old read-only file (temporary UIDs from 1,000,001 + marker); any other error stops the export with its message. A second click while one export runs does nothing (one call, one audit row). The static guard test now allows exactly two RPCs in the window block (export and import). 8 new tests (7 fail on the old code), 33 new mutants, `schedule-window-mutate.mjs` 137/137 (the first run found 2 survivors, closed), JS suite 320/320. Not checked in a browser. **Dormant until the export migration is applied**: users still get the read-only file.
 
 **Security review of the web import/replace code (read-only, no finding was exploitable):** codec, import window and the start of `import_job_schedule` were read, and 15 hostile files were run through the codec (2000-level outline chain, 5000 links, 400k elements, 5 MB text, malformed and long tags, `__proto__` attributes). All finish under 250 ms; DOCTYPE/ENTITY are refused; no prototype pollution; every file-derived string in the preview goes through `escHTML` (quotes included). Server side: company scope, write atom, approver atom and reason for replace, payload revalidation, fixed search_path. Not covered: the rest of the SQL function body beyond line ~235 (it has its own 154/154 mutants and the Session 73 attack review).
 
 **Blocked on the owner:** the 4-row read-only pre-check (live `job_audit_log` CHECK and policies, owner of `lock_job_baseline`, existing action_types) has been run but never pasted. Needed before export. Apply order: advisor to-dos, export, import, audit-reserved, one at a time with the owner's yes, a rolled-back simulated-identity test and `get_advisors`. The Supabase MCP was not connected.
 
-**Housekeeping:** Windows refuses to delete some merged worktree folders (permission denied); git no longer lists them but empty folders may remain under `.worktrees/` (sp-fix, hm, sec, mf, h3, bu). Nothing uncommitted is left in any worktree from this session. `a2a-sql-r2` is locked and left.
+**Housekeeping:** Windows refuses to delete some merged worktree folders (permission denied); git no longer lists them but empty folders may remain under `.worktrees/` (sp-fix, hm, sec, mf, h3, bu, ex). Nothing uncommitted is left in any worktree from this session. `a2a-sql-r2` is locked and left.
 
-**Offered, not started:** JS export via `prepare_schedule_export`; window editing and Gantt nesting by `parent_task_id`; cleaning old `.worktrees` folders; A2b/A2c; Phases B-D; owner live checks (Open schedule, ProjectLibre round trip, lawyer's agreement).
+**Risk to check when applying export:** once `prepare_schedule_export` exists, a failing audit write (for example a live `job_audit_log` CHECK that rejects `schedule_exported`) makes EVERY web export fail with that error, and there is no fallback (only "function missing" falls back). The owner's 4-row pre-check and `supabase/apply-pack/20_verify_export_rolled_back.sql` exist to catch this before apply. Also: export writes one `schedule_exported` audit row per click and assigns `msp_uid` to rows that have none.
+
+**Offered, not started:** window editing and Gantt nesting by `parent_task_id`; cleaning old `.worktrees` folders; A2b/A2c; Phases B-D; owner live checks (Open schedule, ProjectLibre round trip, lawyer's agreement).
 
 ---
 
