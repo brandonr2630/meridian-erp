@@ -9184,8 +9184,9 @@ function jcRenderJobGantt() {
 // Task table, Gantt (the Phase A renderer), details pane, KPI summary, Export XML (MS Project XML via schedule-msp.js) and Import XML:
 // preview, then Apply (Append / Merge / Replace) through the import_job_schedule RPC. Editing stays on the Work Order card. The RPC comes
 // with the A2a database upgrade: until it is installed, Apply says so and changes nothing (the call fails with "function not found").
-// Exports use TEMPORARY UIDs (1,000,001 and up) and the read-only marker in Project/Manager, because stable UIDs are assigned by
-// prepare_schedule_export (not built yet). Every dynamic string goes through textContent / escHTML; the codec rejects hostile files.
+// Export first calls prepare_schedule_export, which gives every phase and task a permanent MSP UID (and writes the export audit row); the file keeps
+// those UIDs and no read-only marker, so this work order can Merge it back. Until that database upgrade is applied the call fails with "function not
+// found" and the export falls back to TEMPORARY UIDs (1,000,001 and up) with the read-only marker in Project/Manager, as before. Every dynamic string goes through textContent / escHTML; the codec rejects hostile files.
 const SCHED_WIN_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SCHED_WIN_TEMP_UID = 1000000;
 const SCHED_WIN_MARKER = 'meridian-readonly-export';
@@ -9233,13 +9234,14 @@ function schedWinRows(tasks, phases) {
   if (loose.length) { if (ph.length) rows.push({ kind: 'phase', id: '__unphased__', phase: { id: '__unphased__', name: 'Unphased' } }); pushTasks(loose); }
   return rows;
 }
-// The model schedule-msp.js builds a file from. UIDs are temporary (see the header comment); links to unknown tasks are skipped.
-function schedWinBuildModel(job, tasks, phases, links) {
+// The model schedule-msp.js builds a file from. UIDs are the stable ones in uids ({ phases: Map id -> uid, tasks: Map id -> uid }) when given, else
+// temporary (see the header comment); links to unknown tasks are skipped.
+function schedWinBuildModel(job, tasks, phases, links, uids) {
   const ph = (phases || []).slice().sort(schedWinBySort), ts = (tasks || []).slice().sort(schedWinBySort);
   const phaseUid = new Map(), taskUid = new Map();
   let next = SCHED_WIN_TEMP_UID;
-  for (const p of ph) phaseUid.set(p.id, ++next);
-  for (const t of ts) taskUid.set(t.id, ++next);
+  for (const p of ph) phaseUid.set(p.id, uids ? uids.phases.get(p.id) : ++next);
+  for (const t of ts) taskUid.set(t.id, uids ? uids.tasks.get(t.id) : ++next);
   const out = ts.map(t => ({ uid: taskUid.get(t.id), name: String(t.task_name || '').trim() || '(unnamed)', phase_uid: phaseUid.has(t.phase_id) ? phaseUid.get(t.phase_id) : null,
     parent_uid: taskUid.has(t.parent_task_id) ? taskUid.get(t.parent_task_id) : null, start_date: t.start_date || null, end_date: t.end_date || null,
     progress: schedWinNum(t.progress), is_milestone: !!t.is_milestone, is_critical: !!t.is_critical,
@@ -9364,18 +9366,42 @@ function schedWinRenderGantt() {
 function schedWinSetZoom(v) { schedWin.zoom = JC_GANTT_ZOOM[v] ? v : 'Day'; schedWinRenderGantt(); }
 
 // ---- export: a file the user asked for, built in the browser; nothing is sent anywhere ----
-function schedWinExport() {
+let schedWinExporting = false;
+const schedWinFnMissing = msg => /could not find the function|PGRST202|does not exist|HTTP 404/i.test(String(msg == null ? '' : msg));
+// The stable UIDs the database assigned (after prepare_schedule_export). Every phase and task shown in the window must have one, and they must be
+// unique; otherwise the schedule was edited elsewhere after this window loaded (a new row has no UID yet) and the export is refused.
+async function schedWinLoadUids(w) {
+  const q = `job_id=eq.${w.job.id}&select=id,msp_uid`;
+  const [ph, ts] = await Promise.all([sbGet('job_phases', q), sbGet('job_tasks', q)]);
+  const uids = { phases: new Map(), tasks: new Map() }, seen = new Set();
+  const take = (rows, into) => { for (const r of Array.isArray(rows) ? rows : []) if (r && Number.isInteger(r.msp_uid) && r.msp_uid > 0 && !seen.has(r.msp_uid)) { seen.add(r.msp_uid); into.set(r.id, r.msp_uid); } };
+  take(ph, uids.phases); take(ts, uids.tasks);
+  const complete = w.phases.every(p => uids.phases.has(p.id)) && w.tasks.every(t => uids.tasks.has(t.id));
+  if (!complete) throw new Error('The schedule changed after this window loaded. Reload the schedule, then export again.');
+  return uids;
+}
+async function schedWinExport() {
   const w = schedWin;
-  if (!w.job) return;
+  if (!w.job || schedWinExporting) return;
   if (typeof MspCodec === 'undefined') { showToast('The export module did not load. Reload the page.', 'error'); return; }
+  schedWinExporting = true;
+  const btn = schedWinEl('sw-export'); if (btn) btn.disabled = true;
   try {
-    const model = schedWinBuildModel(w.job, w.tasks, w.phases, w.links);
-    const xml = MspCodec.build(model, { notice: SCHED_WIN_NOTICE, manager: SCHED_WIN_MARKER });
+    let uids = null;
+    try {
+      await jcRpc('prepare_schedule_export', { p_job_id: w.job.id, p_kind: 'staff' });
+      uids = await schedWinLoadUids(w);
+    } catch (e) {
+      if (!schedWinFnMissing(e && e.message)) throw e;   // only "the upgrade is not installed yet" falls back to the read-only export
+    }
+    const model = schedWinBuildModel(w.job, w.tasks, w.phases, w.links, uids);
+    const xml = MspCodec.build(model, uids ? { notice: SCHED_WIN_NOTICE } : { notice: SCHED_WIN_NOTICE, manager: SCHED_WIN_MARKER });
     const url = URL.createObjectURL(new Blob([xml], { type: 'application/xml' }));
     const a = document.createElement('a'); a.href = url; a.download = schedWinFileName(w.job); document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast('Schedule exported as MS Project XML.', 'success');
+    showToast(uids ? 'Schedule exported as MS Project XML. It keeps stable IDs, so it can be merged back.' : 'Schedule exported as MS Project XML.', 'success');
   } catch (e) { showToast('Export failed: ' + (e && e.message ? e.message : e), 'error'); }
+  finally { schedWinExporting = false; if (btn && schedWin.job && !schedWin.error) btn.disabled = false; }
 }
 
 // ---- import: dry run only (parse + preview) ----

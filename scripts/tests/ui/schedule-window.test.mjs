@@ -50,7 +50,7 @@ function load({ perms = ["ops:work-orders:read"], data = {}, rpc } = {}) {
     `return { schedWin, schedWinJobIdFromHash, schedWinOpen, schedWinPredText, schedWinRows, schedWinBuildModel, schedWinFileName, loadScheduleWindow, schedWinRender,\n` +
     `  schedWinExport, schedWinImportFile, schedWinImportSummary, schedWinImportClose, schedWinSetZoom, schedWinImportModes, schedWinBasedOn, schedWinImportBody, schedWinImportError,\n` +
     `  schedWinReplaceCounts, schedWinImportSetMode, schedWinImportReason, schedWinImportCancelConfirm, schedWinImportApply, SCHED_WIN_REASON_MAX, schedWinRenderGantt, MspCodec, SCHED_WIN_MARKER, SCHED_WIN_NOTICE, escHTML,\n` +
-    `  setJob(id) { _schedWinJobId = id; } };\n})()`;
+    `  setJob(id) { _schedWinJobId = id; }, schedWinExportBusy: () => schedWinExporting };\n})()`;
   const api = vm.runInContext(src, ctx);   // trusted: sliced from this repo's own files
   return { api, els, toasts, downloads, anchors, opened, gantt, calls, rpcCalls };
 }
@@ -248,10 +248,11 @@ test("every dynamic string is escaped in the table, details, KPIs and import pre
 });
 
 // ---------- export ----------
-test("export: builds MS Project XML with the temporary-UID marker and downloads it under a safe name", async () => {
-  const t = load({ data: okData() });
+const MISSING = new Error("Could not find the function public.prepare_schedule_export(p_job_id, p_kind) in the schema cache");
+test("export: builds MS Project XML with the temporary-UID marker and downloads it under a safe name (upgrade not installed)", async () => {
+  const t = load({ data: okData(), rpc: MISSING });
   t.api.setJob(JOB); await t.api.loadScheduleWindow();
-  t.api.schedWinExport();
+  await t.api.schedWinExport();
   assert.equal(t.downloads.length, 1);
   const xml = t.downloads[0].parts[0];
   assert.equal(t.downloads[0].type, "application/xml");
@@ -260,10 +261,94 @@ test("export: builds MS Project XML with the temporary-UID marker and downloads 
   const a = t.anchors.find((x) => x.id === "a");
   assert.equal(a.download, "WO-Q2-0142-schedule.xml");
   assert.equal(a.clicked, 1);
-  assert.equal(t.toasts.at(-1)[1], "success");
+  assert.deepEqual(t.toasts.at(-1), ["Schedule exported as MS Project XML.", "success"], "the read-only file does not claim stable IDs");
   const noJob = load();
-  noJob.api.schedWinExport();
+  await noJob.api.schedWinExport();
   assert.equal(noJob.downloads.length, 0);
+  assert.equal(noJob.rpcCalls.length, 0, "no job, no call");
+});
+// stable export: prepare_schedule_export assigns the UIDs, the file keeps them and carries no read-only marker
+const stableData = (over = {}) => {
+  const uidOf = (list, base) => list.map((x, i) => ({ id: x.id, msp_uid: base + i }));
+  return { ...okData(), job_tasks: (q) => (q.includes("select=id,msp_uid") ? uidOf(tasks, 200) : tasks), job_phases: (q) => (q.includes("select=id,msp_uid") ? uidOf(phases, 100) : phases), ...over };
+};
+test("export: calls prepare_schedule_export, then writes the stable UIDs and no read-only marker", async () => {
+  const t = load({ data: stableData(), rpc: 6 });
+  t.api.setJob(JOB); await t.api.loadScheduleWindow();
+  await t.api.schedWinExport();
+  assert.deepEqual(plain(t.rpcCalls), [["prepare_schedule_export", { p_job_id: JOB, p_kind: "staff" }]]);
+  assert.equal(t.downloads.length, 1);
+  const xml = t.downloads[0].parts[0];
+  assert.ok(!xml.includes("meridian-readonly-export"), "no read-only marker");
+  assert.ok(xml.includes("<UID>" + JOB + "</UID>"), "the project UID is the work order id");
+  assert.ok(xml.includes("<UID>200</UID>") && xml.includes("<UID>100</UID>") && !xml.includes("<UID>1000003</UID>"), "stable UIDs, not temporary ones");
+  assert.ok(!xml.includes("<UID>" + uuid(1) + "</UID>"), "real task ids never leave the browser");
+  assert.ok(/stable IDs/.test(t.toasts.at(-1)[0]) && t.toasts.at(-1)[1] === "success");
+  assert.equal(t.api.schedWinExportBusy(), false);
+});
+test("export: a file written with stable UIDs is recognised as ours when imported again (Merge is offered)", async () => {
+  const t = load({ data: stableData(), rpc: 6, perms: ["ops:work-orders:read", "ops:work-orders:write"] });
+  t.api.setJob(JOB); await t.api.loadScheduleWindow();
+  await t.api.schedWinExport();
+  const xml = t.downloads[0].parts[0];
+  await t.api.schedWinImportFile({ name: "back.xml", size: xml.length, text: async () => xml });
+  assert.ok(t.els["sw-import-panel"].innerHTML.includes("Exported from this work order"));
+  const modes = t.api.schedWinImportModes(t.api.schedWin.imp.parsed, t.api.schedWin.job, true, false);
+  assert.equal(modes.find((x) => x.id === "merge").ok, true);
+});
+test("export: only a missing function falls back to the read-only file; any other error stops the export", async () => {
+  for (const msg of ["permission denied: ops:work-orders:read required", "uid space exhausted", "job not found"]) {
+    const t = load({ data: stableData(), rpc: new Error(msg) });
+    t.api.setJob(JOB); await t.api.loadScheduleWindow();
+    await t.api.schedWinExport();
+    assert.equal(t.downloads.length, 0, msg);
+    assert.ok(t.toasts.at(-1)[0].includes("Export failed") && t.toasts.at(-1)[0].includes(msg) && t.toasts.at(-1)[1] === "error", msg);
+    assert.equal(t.api.schedWinExportBusy(), false, "the button works again after an error");
+  }
+  for (const msg of ["HTTP 404", "Could not find the function public.prepare_schedule_export", "function prepare_schedule_export(uuid, text) does not exist", "PGRST202"]) {
+    const t = load({ data: okData(), rpc: new Error(msg) });
+    t.api.setJob(JOB); await t.api.loadScheduleWindow();
+    await t.api.schedWinExport();
+    assert.equal(t.downloads.length, 1, msg);
+    assert.ok(t.downloads[0].parts[0].includes("meridian-readonly-export"), msg);
+  }
+});
+test("export: a row without a stable UID (the schedule changed after loading) stops the export", async () => {
+  const cases = {
+    "a task has no UID yet": { job_tasks: (q) => (q.includes("select=id,msp_uid") ? tasks.slice(1).map((x, i) => ({ id: x.id, msp_uid: 300 + i })) : tasks) },
+    "a phase has no UID yet": { job_phases: (q) => (q.includes("select=id,msp_uid") ? [{ id: phases[0].id, msp_uid: 100 }] : phases) },
+    "a UID is not a positive integer": { job_tasks: (q) => (q.includes("select=id,msp_uid") ? tasks.map((x, i) => ({ id: x.id, msp_uid: i === 0 ? null : 300 + i })) : tasks) },
+    "two rows share a UID": { job_tasks: (q) => (q.includes("select=id,msp_uid") ? tasks.map((x) => ({ id: x.id, msp_uid: 300 })) : tasks) },
+    "a UID is a fraction": { job_tasks: (q) => (q.includes("select=id,msp_uid") ? tasks.map((x, i) => ({ id: x.id, msp_uid: i === 0 ? 1.5 : 300 + i })) : tasks) },
+    "a UID is text": { job_tasks: (q) => (q.includes("select=id,msp_uid") ? tasks.map((x, i) => ({ id: x.id, msp_uid: i === 0 ? "7" : 300 + i })) : tasks) },
+    "a UID is zero": { job_tasks: (q) => (q.includes("select=id,msp_uid") ? tasks.map((x, i) => ({ id: x.id, msp_uid: i })) : tasks) },
+  };
+  for (const [name, over] of Object.entries(cases)) {
+    const t = load({ data: stableData(over), rpc: 1 });
+    t.api.setJob(JOB); await t.api.loadScheduleWindow();
+    await t.api.schedWinExport();
+    assert.equal(t.downloads.length, 0, name);
+    assert.ok(/Reload the schedule, then export again/.test(t.toasts.at(-1)[0]) && t.toasts.at(-1)[1] === "error", name);
+  }
+});
+test("export: a second click while the first is running does nothing, and the button is off meanwhile", async () => {
+  let release; const gate = new Promise((r) => { release = r; });
+  const t = load({ data: stableData(), rpc: async () => { await gate; return 1; } });
+  t.api.setJob(JOB); await t.api.loadScheduleWindow();
+  const first = t.api.schedWinExport();
+  const second = t.api.schedWinExport();
+  assert.equal(t.els["sw-export"].disabled, true);
+  release(); await first; await second;
+  assert.equal(t.rpcCalls.length, 1, "one call, one audit row");
+  assert.equal(t.downloads.length, 1);
+  assert.equal(t.els["sw-export"].disabled, false);
+});
+test("export: the UID lookup reads only ids and stable UIDs of this job", async () => {
+  const t = load({ data: stableData(), rpc: 1 });
+  t.api.setJob(JOB); await t.api.loadScheduleWindow();
+  const before = t.calls.length;
+  await t.api.schedWinExport();
+  assert.deepEqual(plain(t.calls.slice(before).map((c) => c[1]).sort()), [`job_id=eq.${JOB}&select=id,msp_uid`, `job_id=eq.${JOB}&select=id,msp_uid`]);
 });
 
 // ---------- import dry run ----------
@@ -396,9 +481,9 @@ test("wiring: route, guard, loader, card button, view markup, script tag", () =>
   for (const id of ["sw-title", "sw-sub", "sw-msg", "sw-main", "sw-notice", "sw-kpis", "sw-table", "sw-detail", "sw-gantt", "sw-import-panel", "sw-file", "sw-export", "sw-import", "sw-zoom"]) assert.ok(html.includes(`id="${id}"`), id);
   assert.ok(/id="sw-import"[^>]*disabled/.test(html) && /id="sw-export"[^>]*disabled/.test(html), "buttons start disabled until a schedule has loaded");
 });
-test("the window block never talks to the network except through sbGet reads and the one import RPC", () => {
+test("the window block never talks to the network except through sbGet reads and the two schedule RPCs", () => {
   assert.ok(!/\bfetch\s*\(|XMLHttpRequest|sbPost|sbPatch|sbDelete|rpc\//.test(winBlock), "no direct writes");
-  assert.deepEqual([...winBlock.matchAll(/jcRpc\(\s*'([a-z_]+)'/g)].map((m) => m[1]), ["import_job_schedule"], "exactly one RPC, the import");
+  assert.deepEqual([...winBlock.matchAll(/jcRpc\(\s*'([a-z_]+)'/g)].map((m) => m[1]).sort(), ["import_job_schedule", "prepare_schedule_export"], "exactly two RPCs: export and import");
   assert.ok(!/localStorage|sessionStorage/.test(winBlock));
   assert.ok(!/requestFullscreen/.test(winBlock));
 });
