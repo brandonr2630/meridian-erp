@@ -1,0 +1,12 @@
+[
+ {"name": "no advisory lock at all", "find": "PERFORM pg_advisory_xact_lock(hashtext(OLD.id::text));", "replace": "NULL;"},
+ {"name": "lock key is the job id text without hashtext", "find": "pg_advisory_xact_lock(hashtext(OLD.id::text))", "replace": "pg_advisory_xact_lock(hashtext(NEW.id::text || 'x'))"},
+ {"name": "shared lock instead of exclusive", "find": "PERFORM pg_advisory_xact_lock(hashtext(OLD.id::text));", "replace": "PERFORM pg_advisory_xact_lock_shared(hashtext(OLD.id::text));"},
+ {"name": "session-level lock instead of transaction-level", "find": "PERFORM pg_advisory_xact_lock(hashtext(OLD.id::text));", "replace": "PERFORM pg_advisory_lock(hashtext(OLD.id::text));"},
+ {"name": "lock taken for every update, not only company changes", "find": "  IF NEW.company_id IS DISTINCT FROM OLD.company_id THEN\n    PERFORM pg_advisory_xact_lock(hashtext(OLD.id::text));", "replace": "  PERFORM pg_advisory_xact_lock(hashtext(OLD.id::text));\n  IF NEW.company_id IS DISTINCT FROM OLD.company_id THEN"},
+ {"name": "phases not checked", "find": "IF EXISTS (SELECT 1 FROM job_phases WHERE job_id = OLD.id) OR ", "replace": "IF "},
+ {"name": "tasks not checked", "find": " OR EXISTS (SELECT 1 FROM job_tasks WHERE job_id = OLD.id)", "replace": ""},
+ {"name": "search_path not pinned", "find": "SECURITY DEFINER SET search_path = public, pg_temp AS $$", "replace": "SECURITY DEFINER AS $$"},
+ {"name": "not SECURITY DEFINER", "find": "LANGUAGE plpgsql SECURITY DEFINER SET", "replace": "LANGUAGE plpgsql SET"},
+ {"name": "execute not revoked", "find": "REVOKE ALL ON FUNCTION jobs_company_change_guard() FROM PUBLIC, anon, authenticated, service_role;", "replace": "GRANT EXECUTE ON FUNCTION jobs_company_change_guard() TO PUBLIC;"}
+]
