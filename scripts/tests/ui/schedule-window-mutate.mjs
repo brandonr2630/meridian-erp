@@ -55,7 +55,7 @@ const MUTANTS = [
   ["job id dropped from the restored address", "history.replaceState({ view: 'schedule' }, '', '#/schedule/' + jid);", "history.replaceState({ view: 'schedule' }, '', '#/schedule');"],
   ["codec loaded after the code that uses it", '<script src="schedule-msp.js"></script>\n<script>\n// ═══', '<script>\n// ═══'],
   ["card button removed", 'onclick="schedWinOpen(jcCurrentJobId)"', 'onclick=""'],
-  ["window writes through the API", "const rows = schedWinRows(w.tasks, w.phases), byId", "sbPost('x', {}); const rows = schedWinRows(w.tasks, w.phases), byId"],
+  ["window writes through the API", "const rows = schedWinRows(w.tasks, w.phases, w.collapsed), byId", "sbPost('x', {}); const rows = schedWinRows(w.tasks, w.phases, w.collapsed), byId"],
   ["apply: merge allowed for any file","ok: w && own,","ok: w,"],
   ["apply: replace without the approver permission","ok: w && !!canApprove,","ok: w,"],
   ["apply: append without the write permission","Nothing existing changes.\", ok: w,","Nothing existing changes.\", ok: true,"],
@@ -152,11 +152,21 @@ const MUTANTS = [
   ["export button stays off afterwards", "if (btn && schedWin.job && !schedWin.error) btn.disabled = false;", ""],
   ["export failure not reported", "showToast('Export failed: '", "showToast('Failed: '"],
   // ---- table order by parent_task_id ----
-  ["table: children not grouped under their parent","roots.forEach(t => walk(t, 0)); list.forEach(t => walk(t, 0));","list.forEach(t => walk(t, 0));"],
+  ["table: children not grouped under their parent","roots.forEach(t => walk(t, 0, false)); list.forEach(t => walk(t, 0, false));","list.forEach(t => walk(t, 0, false));"],
   ["table: a task may be its own parent","p != null && p !== t.id && here.has(p)","p != null && here.has(p)"],
   ["table: parent in another phase still nests","p != null && p !== t.id && here.has(p)","p != null && p !== t.id"],
-  ["table: a parent cycle drops its rows","roots.forEach(t => walk(t, 0)); list.forEach(t => walk(t, 0));","roots.forEach(t => walk(t, 0));"],
+  ["table: a parent cycle drops its rows","roots.forEach(t => walk(t, 0, false)); list.forEach(t => walk(t, 0, false));","roots.forEach(t => walk(t, 0, false));"],
   ["table: a self-parent or cycle is indented as if deep", "p && !seen.has(p.id) && g < 8", "p && g < 8"],
+  ["collapsed summary still shows its children", "if (!hide) out.push(t);", "out.push(t);"],
+  ["collapse hides only direct children", "walk(c, d + 1, hide || shut.has(t.id))", "walk(c, d + 1, shut.has(t.id))"],
+  ["hidden tasks resurface through the cycle fallback", "seen.add(t.id); if (!hide) out.push(t);", "if (!hide) { seen.add(t.id); out.push(t); }"],
+  ["a task without children is a summary", "sum: (kidCount.get(t.id) || []).length > 0", "sum: true"],
+  ["table rows ignore the collapsed set", "schedWinRows(w.tasks, w.phases, w.collapsed), byId", "schedWinRows(w.tasks, w.phases), byId"],
+  ["chevron click also selects the row", "ev.stopPropagation(); const k = b.getAttribute('data-sum');", "const k = b.getAttribute('data-sum');"],
+  ["chevron click does not fold the Gantt", "    schedWinRenderTable(); schedWinRenderGantt();", "    schedWinRenderTable();"],
+  ["Gantt fold does not refresh the table", "w.collapsed.add(k); schedWinRenderGantt(); schedWinRenderTable(); },", "w.collapsed.add(k); schedWinRenderGantt(); },"],
+  ["chevron state label never flips", "aria-expanded=\"${w.collapsed.has(t.id) ? 'false' : 'true'}\"", "aria-expanded=\"true\""],
+  ["chevron toggle only ever collapses", "if (schedWin.collapsed.has(k)) schedWin.collapsed.delete(k); else schedWin.collapsed.add(k);", "schedWin.collapsed.add(k);"],
 ];
 
 function runTests(src) {
