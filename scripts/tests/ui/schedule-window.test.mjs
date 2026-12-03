@@ -88,6 +88,15 @@ test("rows: phases in order with their tasks, unphased last, indent from parent_
   const cyc = [task(1, { parent_task_id: uuid(2) }), task(2, { parent_task_id: uuid(1) })];
   assert.equal(api.schedWinRows(cyc, []).length, 2);                      // a parent cycle does not hang
 });
+test("rows: a child row follows its parent even when it sorts first; parents outside the phase or in a cycle stay roots", () => {
+  const { api } = load();
+  const phases = [{ id: "p1", name: "A", sort_order: 1 }, { id: "p2", name: "B", sort_order: 2 }];
+  const tasks = [task(1, { phase_id: "p1", sort_order: 5 }), task(2, { phase_id: "p1", sort_order: 1, parent_task_id: uuid(1) }), task(3, { phase_id: "p1", sort_order: 2 }),
+    task(4, { phase_id: "p1", sort_order: 3, parent_task_id: uuid(1) }), task(5, { phase_id: "p2", sort_order: 1, parent_task_id: uuid(1) }), task(6, { phase_id: "p2", sort_order: 2 })];
+  assert.deepEqual(plain(rows(api.schedWinRows(tasks, phases))), ["P:A", "T:T3", "T:T1", "T:T2@1", "T:T4@1", "P:B", "T:T5@1", "T:T6"]);
+  const self = [task(1, { parent_task_id: uuid(1) }), task(2)];
+  assert.deepEqual(plain(rows(api.schedWinRows(self, []))), ["T:T1", "T:T2"]);
+});
 test("predecessor text: type, signed lag, truncation, missing predecessors skipped", () => {
   const { api } = load();
   const ts = [task(1, { task_name: "Inspect" }), task(2), task(3, { task_name: "x".repeat(40) })], byId = new Map(ts.map((t) => [t.id, t]));

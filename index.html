@@ -1588,6 +1588,7 @@ body {
 .gt-lrow { display:grid; grid-template-columns:minmax(0,1fr) 96px 44px; align-items:center; box-sizing:border-box; padding:0 8px; border-bottom:1px solid var(--border); font-size:12px; color:var(--text); }
 .gt-lrow:hover { background:var(--bg-3); }
 .gt-l-phase { font-weight:700; }
+.gt-l-summary { font-weight:600; }
 .gt-l-task .gt-name, .gt-l-milestone .gt-name { padding-left:18px; }
 .gt-l-unsched .gt-nm { color:var(--text-2); }
 .gt-l-crit .gt-nm::before { content:''; display:inline-block; width:6px; height:6px; margin-right:6px; border-radius:50%; background:#E05C5C; vertical-align:middle; }
@@ -8883,6 +8884,37 @@ function jcGanttLayout(model, opts) {
   const loose = [];
   nt.forEach(n => { const g = n.t.phase_id != null ? gmap.get(n.t.phase_id) : undefined; (g ? g.tasks : loose).push(n); });
   if (loose.length) groups.push({ key: JC_GANTT_UNPH, phase: null, gi: groups.length, tasks: loose });
+  // ---- hierarchy (A2, N1): inside a group a task sits under its parent_task_id and its children follow it; a parent that is missing, in
+  // another group or part of a cycle just makes the task a root. A task with children is a SUMMARY: its span is the earliest start and latest
+  // end of its dated descendants and its % the duration-weighted average of their leaves (milestones weigh nothing), as the compute does. ----
+  for (const g of groups) {
+    const list = g.tasks, byId = new Map(list.map(n => [n.id, n])), kidsOf = new Map(), roots = [];
+    for (const n of list) {
+      const pid = n.t.parent_task_id, p = pid != null && pid !== n.id ? byId.get(pid) : undefined;
+      if (p) { if (!kidsOf.has(p.id)) kidsOf.set(p.id, []); kidsOf.get(p.id).push(n); } else roots.push(n);
+    }
+    const ordered = [], seen = new Set();
+    const walk = (n, d) => {
+      if (seen.has(n.id) || d > 8) return;
+      seen.add(n.id); n.depth = d; n.sum = false; n.kidNodes = [];
+      ordered.push(n);
+      for (const c of (kidsOf.get(n.id) || [])) if (!seen.has(c.id)) { n.kidNodes.push(c); n.sum = true; walk(c, d + 1); }
+    };
+    roots.forEach(n => walk(n, 0));
+    list.forEach(n => { if (!seen.has(n.id)) walk(n, 0); });                    // a parent cycle: every member still gets a row
+    const leaves = n => n.sum ? n.kidNodes.flatMap(leaves) : [n];
+    for (let i = ordered.length - 1; i >= 0; i--) {                               // children are after their parent, so walk backwards: children first
+      const n = ordered[i]; if (!n.sum) continue;
+      let s0 = null, e0 = null;
+      for (const c of n.kidNodes) { if (c.s != null && (s0 == null || c.s < s0)) s0 = c.s; if (c.e != null && (e0 == null || c.e > e0)) e0 = c.e; }
+      n.s = s0; n.e = e0; n.ms = false; n.bad = false;
+      let wsum = 0, psum = 0;
+      for (const l of leaves(n)) { if (l.ms) continue; const w = l.s != null ? l.e - l.s + 1 : 1; wsum += w; psum += w * l.prog; }
+      n.prog = wsum > 0 ? psum / wsum : 0;
+      n.bs = n.be = null;
+    }
+    g.tasks = ordered;
+  }
   const rollups = new Map();
   if (comp && Array.isArray(comp.phaseRollups)) for (const r of comp.phaseRollups) if (r) rollups.set(r.phase_id == null ? null : r.phase_id, r);
 
@@ -8921,9 +8953,25 @@ function jcGanttLayout(model, opts) {
       pctText: overall == null ? '—' : Math.round(overall) + '%', bar,
       tip: { title: label, lines: [g.tasks.length + ' task' + (g.tasks.length === 1 ? '' : 's'), spanText ? 'Span: ' + spanText : 'No dated tasks', overall == null ? 'Progress: n/a' : 'Progress: ' + Math.round(overall) + '%'] } });
     if (collapsed) continue;
+    let hideBelow = null;                                           // depth of a collapsed summary whose descendants are hidden
     for (const n of g.tasks) {
+      if (hideBelow != null) { if (n.depth > hideBelow) continue; hideBelow = null; }
       const y2 = rows.length * rowH, crit = critSet.has(n.id), colour = crit ? JC_GANTT_CRIT : col;
-      const row = { kind: n.ms ? 'milestone' : 'task', key: n.id, id: n.id, phaseKey: key, y: y2, h: rowH, label: n.name, assignee: n.assignee,
+      if (n.sum) {                                                  // a summary row: a thin bracket over the span of its descendants
+        const sCollapsed = isCollapsed(n.id); if (sCollapsed) hideBelow = n.depth;
+        let sbar = null, sText = '';
+        if (n.s != null && n.e != null) {
+          const sp = spanOf(n.s, n.e), wy = jcSchedYmd(n.s).slice(0, 4) !== jcSchedYmd(n.e).slice(0, 4);
+          sText = jcGanttFmt(n.s, wy) + ' – ' + jcGanttFmt(n.e, wy);
+          if (sp.x != null) { sbar = { x: sp.x, y: y2 + cy0 - 3, width: sp.width, height: 6, progressWidth: sp.width * n.prog / 100, colour: col }; anchors.set(n.id, { y: y2 + cy0, x0: sp.x, x1: sp.x + sp.width }); }
+        }
+        rows.push({ kind: 'summary', key: n.id, id: n.id, phaseKey: key, depth: n.depth, y: y2, h: rowH, label: n.name, assignee: n.assignee, collapsed: sCollapsed,
+          progress: n.prog, pctText: Math.round(n.prog) + '%', scheduled: n.s != null, unscheduled: false, critical: false, colour: col, badRange: false,
+          bar: sbar, ghost: null, diamond: null, pctLabel: null, outside: null, taskCount: n.kidNodes.length,
+          tip: { title: n.name, lines: ['Summary of ' + n.kidNodes.length + ' item' + (n.kidNodes.length === 1 ? '' : 's'), sText ? 'Span: ' + sText : 'No dated tasks', 'Progress: ' + Math.round(n.prog) + '%'] } });
+        continue;
+      }
+      const row = { kind: n.ms ? 'milestone' : 'task', key: n.id, id: n.id, phaseKey: key, depth: n.depth, y: y2, h: rowH, label: n.name, assignee: n.assignee,
         progress: n.prog, pctText: n.ms ? (n.prog >= 100 ? 'Done' : '—') : Math.round(n.prog) + '%', scheduled: n.s != null, unscheduled: n.s == null,
         critical: crit, colour, badRange: n.bad, bar: null, ghost: null, diamond: null, pctLabel: null, outside: null, tip: tipFor(n) };
       if (n.s != null && n.ms) {
@@ -9037,7 +9085,15 @@ function jcGanttDraw(el, layout, ui) {
       ch.addEventListener('click', () => { if (ui.onToggle) ui.onToggle(r.key); });
       nm.appendChild(ch); nm.appendChild(H('span', 'gt-nm', r.label));
       lr.appendChild(nm); lr.appendChild(H('span', 'gt-sub', r.spanText)); lr.appendChild(H('span', 'gt-r gt-pct-c', r.pctText));
+    } else if (r.kind === 'summary') {
+      nm.style.paddingLeft = (jcGanttPos(r.depth, 0) * 14) + 'px';
+      const ch = H('button', 'gt-chev', r.collapsed ? '▸' : '▾'); ch.type = 'button'; ch.setAttribute('type', 'button');
+      ch.setAttribute('aria-expanded', r.collapsed ? 'false' : 'true'); ch.setAttribute('aria-label', (r.collapsed ? 'Expand ' : 'Collapse ') + r.label);
+      ch.addEventListener('click', () => { if (ui.onToggle) ui.onToggle(r.key); });
+      nm.appendChild(ch); nm.appendChild(H('span', 'gt-nm', r.label));
+      lr.appendChild(nm); lr.appendChild(H('span', 'gt-sub', r.assignee)); lr.appendChild(H('span', 'gt-r', r.pctText));
     } else {
+      if (r.depth > 0) nm.style.paddingLeft = (r.depth * 14) + 'px';
       nm.appendChild(H('span', 'gt-nm', r.label));
       lr.appendChild(nm); lr.appendChild(H('span', 'gt-sub', r.assignee)); lr.appendChild(H('span', 'gt-r', r.pctText));
     }
@@ -9093,7 +9149,7 @@ function jcGanttDraw(el, layout, ui) {
     const g = S('g', { class: 'gt-row gt-row-' + r.kind, 'data-id': r.id });
     g.appendChild(S('rect', { class: 'gt-hit', x: 0, y: r.y, width: W, height: r.h }));
     g.appendChild(S('title', null, r.tip.title + '\n' + r.tip.lines.join('\n')));
-    if (r.kind === 'phase') {
+    if (r.kind === 'phase' || r.kind === 'summary') {
       if (r.bar) {
         g.appendChild(S('rect', { x: r.bar.x, y: r.bar.y, width: r.bar.width, height: r.bar.height, rx: 3, fill: r.bar.colour, 'fill-opacity': 0.35 }));
         if (r.bar.progressWidth > 0) g.appendChild(S('rect', { x: r.bar.x, y: r.bar.y, width: r.bar.progressWidth, height: r.bar.height, rx: 3, fill: r.bar.colour }));
@@ -9226,9 +9282,17 @@ function schedWinPredText(task, links, byId) {
 function schedWinRows(tasks, phases) {
   const ts = (tasks || []).filter(Boolean).slice().sort(schedWinBySort), ph = (phases || []).filter(Boolean).slice().sort(schedWinBySort);
   const known = new Set(ph.map(p => p.id)), byId = new Map(ts.map(t => [t.id, t]));
-  const depth = t => { let d = 0; for (let p = byId.get(t.parent_task_id), g = 0; p && g < 8; p = byId.get(p.parent_task_id), g++) d++; return d; };
+  const depth = t => { let d = 0; const seen = new Set([t.id]); for (let p = byId.get(t.parent_task_id), g = 0; p && !seen.has(p.id) && g < 8; seen.add(p.id), p = byId.get(p.parent_task_id), g++) d++; return d; };
   const rows = [];
-  const pushTasks = list => { for (const t of list) rows.push({ kind: 'task', id: t.id, task: t, depth: depth(t) }); };
+  // each task is followed by its children (a parent in another phase, missing or in a cycle makes it a root of this list)
+  const treeOrder = list => {
+    const here = new Set(list.map(t => t.id)), kids = new Map(), roots = [], out = [], seen = new Set();
+    for (const t of list) { const p = t.parent_task_id; if (p != null && p !== t.id && here.has(p)) { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(t); } else roots.push(t); }
+    const walk = (t, d) => { if (seen.has(t.id) || d > 8) return; seen.add(t.id); out.push(t); for (const c of (kids.get(t.id) || [])) walk(c, d + 1); };
+    roots.forEach(t => walk(t, 0)); list.forEach(t => walk(t, 0));
+    return out;
+  };
+  const pushTasks = list => { for (const t of treeOrder(list)) rows.push({ kind: 'task', id: t.id, task: t, depth: depth(t) }); };
   for (const p of ph) { rows.push({ kind: 'phase', id: p.id, phase: p }); pushTasks(ts.filter(t => t.phase_id === p.id)); }
   const loose = ts.filter(t => t.phase_id == null || !known.has(t.phase_id));
   if (loose.length) { if (ph.length) rows.push({ kind: 'phase', id: '__unphased__', phase: { id: '__unphased__', name: 'Unphased' } }); pushTasks(loose); }

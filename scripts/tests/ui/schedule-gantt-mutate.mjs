@@ -77,6 +77,24 @@ const MUTANTS = [
   ["dependency toggle ignored on redraw", "showAll: jcGanttShowAll,\n      onToggle", "showAll: false,\n      onToggle"],
   ["left rows not 28 px", "lr.style.height = r.h + 'px';", "lr.style.height = (r.h + 2) + 'px';"],
   ["hostile phase colour accepted", "&& /^#[0-9a-fA-F]{6}$/.test(c))", "&& true)"],
+  // ---- nesting by parent_task_id (A2, N1) ----
+  ["nesting ignored (children not placed under their parent)", "p = pid != null && pid !== n.id ? byId.get(pid) : undefined;", "p = undefined;"],
+  ["a task may be its own parent", "p = pid != null && pid !== n.id ? byId.get(pid) : undefined;", "p = pid != null ? byId.get(pid) : undefined;"],
+  ["children not indented (depth always 0)", "seen.add(n.id); n.depth = d;", "seen.add(n.id); n.depth = 0;"],
+  ["summary span starts at the first child instead of the earliest", "if (c.s != null && (s0 == null || c.s < s0)) s0 = c.s;", "if (c.s != null && s0 == null) s0 = c.s;"],
+  ["summary span ends at the first child instead of the latest", "if (c.e != null && (e0 == null || c.e > e0)) e0 = c.e; }\n      n.s = s0;", "if (c.e != null && e0 == null) e0 = c.e; }\n      n.s = s0;"],
+  ["summary % not duration-weighted", "const w = l.s != null ? l.e - l.s + 1 : 1; wsum += w;", "const w = 1; wsum += w;"],
+  ["milestones weigh in a summary %", "for (const l of leaves(n)) { if (l.ms) continue;", "for (const l of leaves(n)) {"],
+  ["collapsed summary hides nothing", "const sCollapsed = isCollapsed(n.id); if (sCollapsed) hideBelow = n.depth;", "const sCollapsed = isCollapsed(n.id);"],
+  ["collapsed summary hides its siblings too", "if (hideBelow != null) { if (n.depth > hideBelow) continue; hideBelow = null; }", "if (hideBelow != null) continue;"],
+  ["collapse hides only direct children, not deeper levels", "if (hideBelow != null) { if (n.depth > hideBelow) continue; hideBelow = null; }", "if (hideBelow != null) { if (n.depth === hideBelow + 1) continue; hideBelow = null; }"],
+  ["summary never gets a link anchor", "anchors.set(n.id, { y: y2 + cy0, x0: sp.x, x1: sp.x + sp.width }); }\n        }\n        rows.push({ kind: 'summary'", "}\n        }\n        rows.push({ kind: 'summary'"],
+  ["a parent cycle drops its rows", "list.forEach(n => { if (!seen.has(n.id)) walk(n, 0); });", ""],
+  ["summary row emitted as a plain task", "rows.push({ kind: 'summary',", "rows.push({ kind: 'task',"],
+  ["summary has no collapse button", "} else if (r.kind === 'summary') {", "} else if (false) {"],
+  ["summary collapse button toggles the wrong key", "if (ui.onToggle) ui.onToggle(r.key); });\n      nm.appendChild(ch); nm.appendChild(H('span', 'gt-nm', r.label));\n      lr.appendChild(nm); lr.appendChild(H('span', 'gt-sub', r.assignee));", "if (ui.onToggle) ui.onToggle(r.phaseKey); });\n      nm.appendChild(ch); nm.appendChild(H('span', 'gt-nm', r.label));\n      lr.appendChild(nm); lr.appendChild(H('span', 'gt-sub', r.assignee));"],
+  ["child rows not indented in the left pane", "if (r.depth > 0) nm.style.paddingLeft = (r.depth * 14) + 'px';", ""],
+  ["summary bracket not drawn", "if (r.kind === 'phase' || r.kind === 'summary') {", "if (r.kind === 'phase') {"],
 ];
 const MUT_FIX = (m) => (Array.isArray(m[1]) ? [m[1], m[2]] : [[m[1]], [m[2]]]);
 
