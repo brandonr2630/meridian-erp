@@ -44,6 +44,22 @@
 
 ---
 
+## Session 78 close - Where things stand and the next step (2026-12-03)
+
+**Master: `078aba4` (PR #213), the last code change is #212.** Nothing in this entry changes code or prod.
+
+**Done after follow-up 5:** a sample MS Project XML with a two-level outline (8 tasks, 2 phases, 6 FS links; built with `MspCodec.build` from `schedule-msp.js` and parsed back, not imported anywhere) was sent to the owner for an Import XML preview. The nested Gantt was also rendered from the real renderer code with sample data in a local static page (not the owner's ERP).
+
+**Waiting on the owner (the only thing that unblocks prod):** the read-only 4-row pre-check was sent as ONE SELECT for the SQL Editor (rows: `job_audit_log` CHECKs, `job_audit_log` policies, owner and security of `lock_job_baseline`, existing `action_type`s). The result has not come back and the Supabase MCP is still not connected. Then, with the owner's yes each time: advisor `ALTER FUNCTION ... SET search_path`, export, import, audit-reserved, company lock `202612021000`, each followed by a rolled-back simulated-identity test and `get_advisors`. Read the CHECK result first: if it rejects `schedule_exported` or `schedule_imported`, widen it before export (otherwise every web export fails with no fallback).
+
+**Owner live checks still open:** nested Gantt and the window table collapse (#210, #212), Open schedule, ProjectLibre round trip (#201, #203, #205). None has been seen in a browser by the assistant.
+
+**Options not started:** apply pack for import and the other migrations (like `supabase/apply-pack/` for export); rolled-up dates and % in the window table; window editing (spec `docs/specs/project-portal/phase-a2-projectlibre.md`); A2b/A2c; Phases B-D.
+
+**Housekeeping:** remove worktrees `gn`, `h9`, `h10`, `tc`, `h11` and `h12` once merged (`h8` is an empty folder Windows would not delete); about 30 older folders remain under `.worktrees/`.
+
+---
+
 ## Session 78 follow-up 5 - Collapse in the schedule window table (PR #212) (2026-12-03)
 
 **Master: `55e2d7c` (PR #212).** Deployed (index.html). Still NOT applied to prod: export `202610271200`, import `202610271300`, audit-reserved `202610290900`, the two `ALTER FUNCTION ... SET search_path` statements and the company lock `202612021000` (see follow-up 3, unchanged).
