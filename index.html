@@ -1647,6 +1647,8 @@ body {
 .sw-tbl tr.sw-task:hover, .sw-tbl tr.sw-sel { background:var(--bg-3); }
 .sw-tbl tr.sw-crit td:first-child { box-shadow:inset 3px 0 0 var(--red); }
 .sw-tbl tr.sw-phase td { font-weight:600; font-size:12px; background:var(--bg-3); }
+.sw-tbl .sw-chev { width:18px; height:18px; margin:0 4px 0 -4px; padding:0; border:0; background:transparent; color:var(--text-2); cursor:pointer; font-size:12px; line-height:18px; border-radius:3px; vertical-align:middle; }
+.sw-tbl .sw-chev:hover { background:var(--bg-4); color:var(--text); }
 .sw-dim { color:var(--text-3); }
 .sw-nw { white-space:nowrap; }
 .sw-err { color:var(--red); font-size:13px; margin:6px 0; }
@@ -9279,20 +9281,23 @@ function schedWinPredText(task, links, byId) {
   return out.join(', ');
 }
 // Table order: each phase (sort_order) with its tasks, then the unphased tasks. Task rows carry an indent from parent_task_id (when present).
-function schedWinRows(tasks, phases) {
+function schedWinRows(tasks, phases, collapsed) {
   const ts = (tasks || []).filter(Boolean).slice().sort(schedWinBySort), ph = (phases || []).filter(Boolean).slice().sort(schedWinBySort);
   const known = new Set(ph.map(p => p.id)), byId = new Map(ts.map(t => [t.id, t]));
   const depth = t => { let d = 0; const seen = new Set([t.id]); for (let p = byId.get(t.parent_task_id), g = 0; p && !seen.has(p.id) && g < 8; seen.add(p.id), p = byId.get(p.parent_task_id), g++) d++; return d; };
   const rows = [];
   // each task is followed by its children (a parent in another phase, missing or in a cycle makes it a root of this list)
   const treeOrder = list => {
-    const here = new Set(list.map(t => t.id)), kids = new Map(), roots = [], out = [], seen = new Set();
+    const here = new Set(list.map(t => t.id)), kids = new Map(), roots = [], out = [], seen = new Set(), shut = collapsed && typeof collapsed.has === 'function' ? collapsed : new Set();
     for (const t of list) { const p = t.parent_task_id; if (p != null && p !== t.id && here.has(p)) { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(t); } else roots.push(t); }
-    const walk = (t, d) => { if (seen.has(t.id) || d > 8) return; seen.add(t.id); out.push(t); for (const c of (kids.get(t.id) || [])) walk(c, d + 1); };
-    roots.forEach(t => walk(t, 0)); list.forEach(t => walk(t, 0));
+    // a collapsed summary hides its whole subtree; hidden tasks still count as seen so the cycle fallback below cannot resurface them
+    const walk = (t, d, hide) => { if (seen.has(t.id) || d > 8) return; seen.add(t.id); if (!hide) out.push(t); for (const c of (kids.get(t.id) || [])) walk(c, d + 1, hide || shut.has(t.id)); };
+    roots.forEach(t => walk(t, 0, false)); list.forEach(t => walk(t, 0, false));
+    kidCount = kids;
     return out;
   };
-  const pushTasks = list => { for (const t of treeOrder(list)) rows.push({ kind: 'task', id: t.id, task: t, depth: depth(t) }); };
+  let kidCount = new Map();
+  const pushTasks = list => { for (const t of treeOrder(list)) rows.push({ kind: 'task', id: t.id, task: t, depth: depth(t), sum: (kidCount.get(t.id) || []).length > 0 }); };
   for (const p of ph) { rows.push({ kind: 'phase', id: p.id, phase: p }); pushTasks(ts.filter(t => t.phase_id === p.id)); }
   const loose = ts.filter(t => t.phase_id == null || !known.has(t.phase_id));
   if (loose.length) { if (ph.length) rows.push({ kind: 'phase', id: '__unphased__', phase: { id: '__unphased__', name: 'Unphased' } }); pushTasks(loose); }
@@ -9377,7 +9382,7 @@ function schedWinRenderKpis() {
 }
 function schedWinRenderTable() {
   const w = schedWin, host = schedWinEl('sw-table'); if (!host) return;
-  const rows = schedWinRows(w.tasks, w.phases), byId = new Map(w.tasks.map(t => [t.id, t]));
+  const rows = schedWinRows(w.tasks, w.phases, w.collapsed), byId = new Map(w.tasks.map(t => [t.id, t]));
   const crit = new Set(w.compute ? w.compute.crit : []), slack = w.compute ? w.compute.slackByTask : {};
   if (!rows.length) { host.innerHTML = '<div class="jc-sched-empty">No tasks yet. Add tasks on the work order, then open this window again.</div>'; return; }
   const body = rows.map(r => {
@@ -9386,11 +9391,17 @@ function schedWinRenderTable() {
     const name = schedWinEsc(String(t.task_name || '(unnamed)')), pad = 8 + r.depth * 16;
     const sl = slack && slack[t.id] != null ? schedWinEsc(slack[t.id]) + ' d' : '<span class="sw-dim">—</span>';
     return `<tr class="sw-task${sel ? ' sw-sel' : ''}${crit.has(t.id) ? ' sw-crit' : ''}" data-id="${schedWinEsc(t.id)}">` +
-      `<td style="padding-left:${pad}px">${t.is_milestone ? '◆ ' : ''}${name}</td><td class="sw-nw">${schedWinDate(t.start_date)}</td><td class="sw-nw">${schedWinDate(t.end_date)}</td>` +
+      `<td style="padding-left:${pad}px">${r.sum ? `<button type="button" class="sw-chev" data-sum="${schedWinEsc(t.id)}" aria-expanded="${w.collapsed.has(t.id) ? 'false' : 'true'}" aria-label="${w.collapsed.has(t.id) ? 'Expand' : 'Collapse'} ${name}">${w.collapsed.has(t.id) ? '▸' : '▾'}</button>` : ''}${t.is_milestone ? '◆ ' : ''}${r.sum ? '<b>' + name + '</b>' : name}</td><td class="sw-nw">${schedWinDate(t.start_date)}</td><td class="sw-nw">${schedWinDate(t.end_date)}</td>` +
       `<td class="sw-nw">${schedWinEsc(Math.round(schedWinNum(t.progress)))}%</td><td>${schedWinEsc(schedWinPredText(t, w.links, byId)) || '<span class="sw-dim">—</span>'}</td><td class="sw-nw">${sl}</td></tr>`;
   }).join('');
   host.innerHTML = `<table class="dyn-table sw-tbl"><thead><tr><th>Task</th><th style="width:96px">Start</th><th style="width:96px">End</th><th style="width:60px">Done</th><th style="width:210px">Predecessors</th><th style="width:70px">Slack</th></tr></thead><tbody>${body}</tbody></table>`;
   host.querySelectorAll('tr.sw-task').forEach(tr => tr.addEventListener('click', () => { schedWin.selected = tr.getAttribute('data-id'); schedWinRenderTable(); schedWinRenderDetail(); }));
+  // the table and the Gantt share one collapsed set (keyed by task id), so a fold in either shows in both
+  host.querySelectorAll('button.sw-chev').forEach(b => b.addEventListener('click', ev => {
+    ev.stopPropagation(); const k = b.getAttribute('data-sum');
+    if (schedWin.collapsed.has(k)) schedWin.collapsed.delete(k); else schedWin.collapsed.add(k);
+    schedWinRenderTable(); schedWinRenderGantt();
+  }));
 }
 function schedWinRenderDetail() {
   const w = schedWin, host = schedWinEl('sw-detail'); if (!host) return;
@@ -9417,7 +9428,7 @@ function schedWinRenderGantt() {
     const keepL = w.lastWrap ? w.lastWrap.scrollLeft || 0 : 0, keepT = w.lastWrap ? w.lastWrap.scrollTop || 0 : 0;
     const res = jcGanttDraw(host, layout, {
       showAll: w.showAll,
-      onToggle: k => { if (w.collapsed.has(k)) w.collapsed.delete(k); else w.collapsed.add(k); schedWinRenderGantt(); },
+      onToggle: k => { if (w.collapsed.has(k)) w.collapsed.delete(k); else w.collapsed.add(k); schedWinRenderGantt(); schedWinRenderTable(); },
       onToggleAll: v => { w.showAll = !!v; schedWinRenderGantt(); }
     });
     w.lastWrap = res.wrap;

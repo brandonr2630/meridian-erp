@@ -97,6 +97,54 @@ test("rows: a child row follows its parent even when it sorts first; parents out
   const self = [task(1, { parent_task_id: uuid(1) }), task(2)];
   assert.deepEqual(plain(rows(api.schedWinRows(self, []))), ["T:T1", "T:T2"]);
 });
+test("rows: a task with children is a summary; collapsing it hides its whole subtree, nothing else", () => {
+  const { api } = load();
+  const tasks = [task(1), task(2, { parent_task_id: uuid(1) }), task(3, { parent_task_id: uuid(2) }), task(4, { parent_task_id: uuid(1) }), task(5)];
+  const sum = (r) => r.filter((x) => x.sum).map((x) => x.task.task_name);
+  assert.deepEqual(plain(rows(api.schedWinRows(tasks, [], new Set()))), ["T:T1", "T:T2@1", "T:T3@2", "T:T4@1", "T:T5"]);
+  assert.deepEqual(plain(sum(api.schedWinRows(tasks, [], new Set()))), ["T1", "T2"], "only tasks with children are summaries");
+  assert.deepEqual(plain(rows(api.schedWinRows(tasks, [], new Set([uuid(1)])))), ["T:T1", "T:T5"], "a collapsed root hides children and grandchildren");
+  assert.deepEqual(plain(rows(api.schedWinRows(tasks, [], new Set([uuid(2)])))), ["T:T1", "T:T2@1", "T:T4@1", "T:T5"], "a collapsed middle task hides only its own children");
+  assert.deepEqual(plain(rows(api.schedWinRows(tasks, [], new Set([uuid(3), uuid(5)])))), ["T:T1", "T:T2@1", "T:T3@2", "T:T4@1", "T:T5"], "collapsing a leaf changes nothing");
+  assert.deepEqual(plain(rows(api.schedWinRows(tasks, [], undefined))), ["T:T1", "T:T2@1", "T:T3@2", "T:T4@1", "T:T5"], "no collapsed set: everything shows");
+  // a collapsed summary in a parent cycle must not bring its hidden children back as roots
+  const cyc = [task(1, { parent_task_id: uuid(9) }), task(2, { parent_task_id: uuid(1) }), task(3, { parent_task_id: uuid(2) })];
+  assert.deepEqual(plain(rows(api.schedWinRows(cyc, [], new Set([uuid(1)])))), ["T:T1"]);
+});
+test("table: summaries get a chevron button; collapsing hides the subtree rows; clicking it folds the table and the Gantt together", async () => {
+  const kid = { ...tasks[1], id: uuid(901), task_name: "Sub step", parent_task_id: tasks[0].id };
+  const data = okData(); data.job_tasks = [...tasks, kid];
+  const t2 = load({ data });
+  t2.api.setJob(JOB);
+  await t2.api.loadScheduleWindow();
+  const parent = t2.api.schedWin.tasks.find((x) => x.id === tasks[0].id);
+  let html = t2.els["sw-table"].innerHTML;
+  assert.ok(html.includes("Sub step"), "expanded: the child row shows");
+  assert.ok(html.includes('data-sum="' + parent.id + '"') && html.includes('aria-expanded="true"') && html.includes("Collapse Inspect &lt;motor&gt;"));
+  assert.equal((html.match(/class="sw-chev"/g) || []).length, 1, "only the parent has a chevron");
+  // capture the handlers the table wires up
+  const btns = [];
+  t2.els["sw-table"].querySelectorAll = (sel) => (sel === "button.sw-chev" ? [{ getAttribute: () => parent.id, addEventListener: (ev, f) => btns.push(f) }] : []);
+  t2.api.schedWinRender();
+  assert.equal(btns.length, 1, "the chevron is wired to a click handler");
+  let stopped = 0;
+  const ganttBefore = t2.gantt.layout.length;
+  btns[0]({ stopPropagation: () => stopped++ });
+  assert.equal(stopped, 1, "the click does not also select the row");
+  assert.ok(t2.api.schedWin.collapsed.has(parent.id));
+  html = t2.els["sw-table"].innerHTML;
+  assert.ok(!html.includes("Sub step"), "collapsed: the child row is gone");
+  assert.ok(html.includes('aria-expanded="false"') && html.includes("Expand Inspect &lt;motor&gt;"));
+  assert.ok(t2.gantt.layout.length > ganttBefore && t2.gantt.layout.at(-1).collapsed.has(parent.id), "the Gantt redraws with the same collapsed set");
+  btns.length = 0; t2.els["sw-table"].querySelectorAll = (sel) => (sel === "button.sw-chev" ? [{ getAttribute: () => parent.id, addEventListener: (ev, f) => btns.push(f) }] : []);
+  t2.api.schedWinRenderGantt(); t2.api.schedWinRender();
+  btns[0]({ stopPropagation() {} });
+  assert.ok(!t2.api.schedWin.collapsed.has(parent.id) && t2.els["sw-table"].innerHTML.includes("Sub step"), "a second click expands again");
+  // folding in the Gantt refreshes the table
+  const ui = t2.gantt.draw.at(-1).ui;
+  ui.onToggle(parent.id);
+  assert.ok(!t2.els["sw-table"].innerHTML.includes("Sub step"), "folding a summary in the Gantt hides its rows in the table");
+});
 test("predecessor text: type, signed lag, truncation, missing predecessors skipped", () => {
   const { api } = load();
   const ts = [task(1, { task_name: "Inspect" }), task(2), task(3, { task_name: "x".repeat(40) })], byId = new Map(ts.map((t) => [t.id, t]));
