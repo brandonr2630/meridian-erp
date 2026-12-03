@@ -44,6 +44,24 @@
 
 ---
 
+## Session 78 follow-up 4 - Gantt and table nesting by parent_task_id (PR #210) (2026-12-03)
+
+**Master: `77c092b` (PR #210).** Deployed (index.html). Still NOT applied to prod: export `202610271200`, import `202610271300`, audit-reserved `202610290900`, the two `ALTER FUNCTION ... SET search_path` statements and the company lock `202612021000` (see follow-up 3, unchanged).
+
+**Merged (#210, read-only, no schema change; `parent_task_id` is live since a2a_schema):**
+- `jcGanttLayout` (shared by the job card Gantt and the schedule window): inside each phase group a task sits under its parent and its children follow it; a parent that is missing, in another phase or in a cycle makes the task a root (every row of a cycle still shows). A task with children is a `summary` row: thin bracket from the earliest start to the latest end of its dated descendants, % = duration-weighted average of leaves (milestones weigh 0, same rule as the compute), never critical, still an anchor for link arrows. Rows carry `depth`; collapsing a summary (its task id goes in the same `collapsed` set as phase ids) hides all its descendants and no siblings.
+- `jcGanttDraw`: summary rows get a ▸/▾ button (`onToggle(r.key)`), children are indented 14 px per level, the bracket is drawn like a phase bar without the row tint.
+- `schedWinRows` (window table): each task is followed by its children even when a child sorts first; `depth` no longer counts a self-parent or a cycle as 8 levels.
+- Tests: `schedule-gantt.test.mjs` +9, `schedule-window.test.mjs` +1 (330 total pass). Mutants: Gantt 79/79 (17 new), window 142/142 (5 new), table 54/54 (a stale mutant refreshed: #197 changed `cyc = ...`), kpi 31/31, guard-text 19/19.
+
+**Not verified:** nothing was seen in a browser (the owner's ERP login is not used). Check with a job that has sub-tasks (for example a ProjectLibre file with a multi-level outline): children under their parent, summary bracket and %, collapse button.
+
+**Known limits / next:** the stored `progress` of a summary row is not used (the Gantt shows the derived %); the window table still shows a summary's stored dates and no collapse button (only the Gantt collapses). Window EDITING (table cells, details pane, stale `updated_at` notice, read-only mode for users without write) is the other half of "option 3" and is not started; spec in `docs/specs/project-portal/phase-a2-projectlibre.md` ("Staff UI", read-only mode and test plan).
+
+**Housekeeping:** worktrees `gn` and `h9` (branch `docs/handoff-s78-final`, never pushed, its content is superseded) can be removed; `h8` is an empty folder Windows would not delete.
+
+---
+
 ## Session 78 follow-up 3 - Company-change race found, reproduced and fixed as a migration (PRs #206-#207) (2026-12-02)
 
 **Master: `4e39956` (PR #208).** Still NOT applied to prod: export `202610271200`, import `202610271300`, audit-reserved `202610290900`, the two `ALTER FUNCTION job_sched_dfin/job_sched_dadd ... SET search_path` statements, and the new company lock `202612021000`. Schema and status are live (Session 77).
