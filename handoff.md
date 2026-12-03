@@ -46,7 +46,7 @@
 
 ## Session 78 follow-up 3 - Company-change race found, reproduced and fixed as a migration (PRs #206-#207) (2026-12-02)
 
-**Master: `53bdcd0` (PR #207).** Still NOT applied to prod: export `202610271200`, import `202610271300`, audit-reserved `202610290900`, the two `ALTER FUNCTION job_sched_dfin/job_sched_dadd ... SET search_path` statements, and the new company lock `202612021000`. Schema and status are live (Session 77).
+**Master: `4e39956` (PR #208).** Still NOT applied to prod: export `202610271200`, import `202610271300`, audit-reserved `202610290900`, the two `ALTER FUNCTION job_sched_dfin/job_sched_dadd ... SET search_path` statements, and the new company lock `202612021000`. Schema and status are live (Session 77).
 
 **Finding (second independent read of `import_job_schedule`, Low-Medium):** the schedule company guard (`job_schedule_company_guard`) and `jobs_company_change_guard` (A2C02) read only COMMITTED rows and take no lock; FK key-share locks do not conflict with the jobs UPDATE. So an import into an empty job and an admin moving that job to another company could both pass and leave schedule rows in a different company than their job (those rows then become invisible to the job's new company and the old company keeps writing to them). Reproduced on throwaway Postgres in BOTH orders (3 mismatched rows each time). A `FOR SHARE` on the jobs row would not fix it (the guard has already run before it waits). UI row saves do not take the advisory lock (known R3, unchanged).
 
@@ -57,9 +57,9 @@
 
 **Apply order now:** advisor to-dos (search_path ALTERs), export, import, audit-reserved, company lock; one at a time with the owner's explicit yes, a rolled-back simulated-identity test and `get_advisors`. The lock migration needs import and export applied first only for the tests that quote them; the function itself is independent of both.
 
-**Also merged:** #206 handoff entry for the web export. Still blocked on the owner: the 4-row read-only pre-check (or a connected Supabase MCP).
+**Also merged:** #206 handoff entry for the web export, #208 this entry. Still blocked on the owner: the 4-row read-only pre-check (or a connected Supabase MCP).
 
-**Housekeeping:** worktree `rr` (branch `fix/company-change-lock`, merged) can be removed; Windows may leave an empty folder. Pushing from a worktree printed "could not lock config file ... .git/config" (upstream tracking not written); the push itself worked.
+**Housekeeping:** worktrees `rr` (branch `fix/company-change-lock`) and `h7` (nested inside `rr`), both merged, are removed at the end of the session; Windows may leave an empty folder. Pushing from a worktree printed "could not lock config file ... .git/config" (upstream tracking not written); the push itself worked.
 
 ---
 
