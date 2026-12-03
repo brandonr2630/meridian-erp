@@ -151,6 +151,12 @@ const MUTANTS = [
   ["export button not disabled while running", "if (btn) btn.disabled = true;", ""],
   ["export button stays off afterwards", "if (btn && schedWin.job && !schedWin.error) btn.disabled = false;", ""],
   ["export failure not reported", "showToast('Export failed: '", "showToast('Failed: '"],
+  // ---- table order by parent_task_id ----
+  ["table: children not grouped under their parent","roots.forEach(t => walk(t, 0)); list.forEach(t => walk(t, 0));","list.forEach(t => walk(t, 0));"],
+  ["table: a task may be its own parent","p != null && p !== t.id && here.has(p)","p != null && here.has(p)"],
+  ["table: parent in another phase still nests","p != null && p !== t.id && here.has(p)","p != null && p !== t.id"],
+  ["table: a parent cycle drops its rows","roots.forEach(t => walk(t, 0)); list.forEach(t => walk(t, 0));","roots.forEach(t => walk(t, 0));"],
+  ["table: a self-parent or cycle is indented as if deep", "p && !seen.has(p.id) && g < 8", "p && g < 8"],
 ];
 
 function runTests(src) {

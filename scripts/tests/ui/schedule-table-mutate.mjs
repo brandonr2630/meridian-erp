@@ -31,7 +31,7 @@ const MUTANTS = [
   ["existing links are POSTed again", "const add = valid.filter(p => !curIds.includes(p));", "const add = valid.slice();"],
   ["removed links are never deleted", "if (drop.length) { await sbDeleteWhere(", "if (false) { await sbDeleteWhere("],
   ["no client-side loop check", "if (add.some(p => jcSchedWouldCycle(id, p)))", "if (false)"],
-  ["DB cycle error is not recognised", "cyc = /cycle/i.test(msg);", "cyc = false;"],
+  ["DB cycle error is not recognised", "cyc = /cycle/i.test(msg) || !!plain;", "cyc = !!plain;"],
   ["v2 depends_on edit bypasses the links", "if (jcSchedV2 && field === 'depends_on') {", "if (false && field === 'depends_on') {"],
   ["dangling links counted as selected", "const cur = jcSchedLinks.filter(l => l.task_id === id && have.has(l.predecessor_id));", "const cur = jcSchedLinks.filter(l => l.task_id === id);"],
   ["dangling links shown", "if (!nameOf.has(l.predecessor_id)) continue;", ""],

@@ -580,3 +580,93 @@ test("jcGanttJobCtx reads the live form, falls back to the dashboard row", () =>
   const f = load(); f.api.set({ job: "j9", dash: [{ id: "j9", due_date: "2026-11-11", status: "On Hold" }] });
   assert.deepEqual(plain(f.api.jcGanttJobCtx()), { due_date: "2026-11-11", status: "On Hold" });
 });
+
+// ================= hierarchy (A2, N1): nesting by parent_task_id =================
+const NEST_PH = [{ id: "p1", name: "Build", sort_order: 1 }];
+const nt = (id, o = {}) => ({ id, task_name: id.toUpperCase(), start_date: "2026-10-10", end_date: "2026-10-12", progress: 0, phase_id: "p1", ...o });
+const nlay = (tasks, extra = {}) => plain(A.jcGanttLayout({ tasks, phases: NEST_PH, links: [], today: TODAY, pxPerDay: 28, collapsed: new Set(), ...extra }));
+const nestFix = () => [
+  nt("kid2", { parent_task_id: "top", start_date: "2026-10-20", end_date: "2026-10-24", progress: 100 }),   // listed BEFORE its parent on purpose
+  nt("top", { start_date: null, end_date: null }),
+  nt("kid1", { parent_task_id: "top", start_date: "2026-10-12", end_date: "2026-10-16", progress: 0 }),
+  nt("solo", { start_date: "2026-10-01", end_date: "2026-10-02" }),
+];
+test("nesting: children follow their parent with a depth; a task with children is a summary row", () => {
+  const L = nlay(nestFix());
+  assert.deepEqual(L.rows.map((r) => r.id), ["p1", "top", "kid2", "kid1", "solo"]);
+  assert.deepEqual(L.rows.map((r) => r.kind), ["phase", "summary", "task", "task", "task"]);
+  assert.deepEqual(L.rows.slice(1).map((r) => r.depth), [0, 1, 1, 0]);
+  L.rows.forEach((r, i) => assert.equal(r.y, i * 28));
+});
+test("nesting: a summary spans the earliest start to the latest end of its descendants and averages their progress by duration", () => {
+  const L = nlay(nestFix()), s = row(L, "top");
+  assert.match(s.tip.lines[1], /^Span: /);
+  assert.equal(s.scheduled, true);
+  const x0 = row(L, "kid1").bar.x, x1 = row(L, "kid2").bar.x + row(L, "kid2").bar.width;
+  assert.equal(s.bar.x, x0); assert.equal(s.bar.x + s.bar.width, x1);
+  assert.equal(s.bar.height, 6);
+  // kid1: 5 days at 0 %, kid2: 5 days at 100 % -> 50 %
+  assert.equal(s.progress, 50); assert.equal(s.pctText, "50%");
+  assert.equal(s.tip.lines[0], "Summary of 2 items");
+});
+test("nesting: milestones weigh nothing in a summary's percentage; a summary with no dated descendants has no bar", () => {
+  const t = [nt("top"), nt("w", { parent_task_id: "top", start_date: "2026-10-10", end_date: "2026-10-19", progress: 40 }),
+    nt("ms", { parent_task_id: "top", is_milestone: true, start_date: "2026-10-30", end_date: "2026-10-30", progress: 100 })];
+  assert.equal(row(nlay(t), "top").progress, 40);
+  const none = nlay([nt("top", { start_date: null, end_date: null }), nt("k", { parent_task_id: "top", start_date: null, end_date: null })]);
+  assert.equal(row(none, "top").bar, null); assert.equal(row(none, "top").scheduled, false);
+});
+test("nesting: collapsing a summary hides all its descendants (nested too) and nothing else", () => {
+  const t = [nt("a"), nt("b", { parent_task_id: "a" }), nt("c", { parent_task_id: "b" }), nt("d", { parent_task_id: "a" }), nt("e")];
+  assert.deepEqual(nlay(t).rows.map((r) => r.id), ["p1", "a", "b", "c", "d", "e"]);
+  assert.deepEqual(nlay(t, { collapsed: new Set(["a"]) }).rows.map((r) => r.id), ["p1", "a", "e"]);
+  assert.deepEqual(nlay(t, { collapsed: new Set(["b"]) }).rows.map((r) => r.id), ["p1", "a", "b", "d", "e"]);
+  assert.equal(row(nlay(t, { collapsed: new Set(["a"]) }), "a").collapsed, true);
+  assert.equal(row(nlay(t), "a").collapsed, false);
+  assert.deepEqual(nlay(t).rows.map((r) => r.depth ?? null), [null, 0, 1, 2, 1, 0]);
+});
+test("nesting: a parent that is missing or in another phase makes the task a root; a parent cycle still shows every row", () => {
+  const f = [nt("x", { parent_task_id: "gone" }), nt("y", { parent_task_id: "z-other" }), nt("z-other", { phase_id: "p2" })];
+  const L = plain(A.jcGanttLayout({ tasks: f, phases: [...NEST_PH, { id: "p2", name: "Other", sort_order: 2 }], today: TODAY, pxPerDay: 28 }));
+  assert.deepEqual(L.rows.filter((r) => r.kind !== "phase").map((r) => [r.id, r.kind, r.depth]), [["x", "task", 0], ["y", "task", 0], ["z-other", "task", 0]]);
+  const cyc = nlay([nt("c1", { parent_task_id: "c2" }), nt("c2", { parent_task_id: "c1" }), nt("self", { parent_task_id: "self" })]);
+  assert.deepEqual(cyc.rows.filter((r) => r.kind !== "phase").map((r) => r.id).sort(), ["c1", "c2", "self"]);
+});
+test("nesting: a link to a summary is drawn to its bracket, and a summary is never marked critical", () => {
+  const t = [nt("pred", { start_date: "2026-10-01", end_date: "2026-10-03" }), nt("top"), nt("k", { parent_task_id: "top", start_date: "2026-10-05", end_date: "2026-10-09" })];
+  const L = nlay(t, { links: [{ task_id: "top", predecessor_id: "pred", lag_days: 0 }], showAll: true });
+  assert.equal(L.connectors.length, 1); assert.equal(L.connectors[0].to, "top");
+  assert.equal(row(L, "top").critical, false);
+});
+test("nesting: the left pane indents children and gives a summary a collapse button that toggles by its id", () => {
+  const e = load(), toggled = [];
+  const L = e.api.jcGanttLayout({ tasks: nestFix(), phases: NEST_PH, links: [], today: TODAY, pxPerDay: 28, collapsed: new Set(["top"]) });
+  e.api.jcGanttDraw(e.host, L, { onToggle: (k) => toggled.push(k) });
+  const chev = find(e.host, (n) => hasClass(n, "gt-chev"));
+  assert.equal(chev.length, 2, "the phase and the summary each have one");
+  assert.equal(chev[1].attrs["aria-expanded"], "false"); assert.equal(chev[1].textContent, "▸");
+  chev[1].fire("click"); assert.deepEqual(toggled, ["top"]);
+  const e2 = load(); e2.api.jcGanttDraw(e2.host, e2.api.jcGanttLayout({ tasks: nestFix(), phases: NEST_PH, links: [], today: TODAY, pxPerDay: 28, collapsed: new Set() }), {});
+  const lrows = find(e2.host, (n) => hasClass(n, "gt-lrow"));
+  const pad = (i) => find(lrows[i], (n) => hasClass(n, "gt-name"))[0].style.paddingLeft;
+  assert.equal(pad(2), "14px"); assert.equal(pad(3), "14px"); assert.equal(pad(4), undefined);
+  assert.ok(hasClass(lrows[1], "gt-l-summary"));
+  assert.equal(find(e2.host, (n) => n.tagName === "text" && /unscheduled/.test(n.textContent)).length, 0, "a summary is never shown as unscheduled");
+});
+test("nesting: the span end is the LATEST end (first child ends early), the percentage weighs by duration, a self-parent keeps its list position", () => {
+  const t = [nt("self", { parent_task_id: "self", start_date: "2026-10-01", end_date: "2026-10-01" }), nt("top"),
+    nt("early", { parent_task_id: "top", start_date: "2026-10-10", end_date: "2026-10-10", progress: 100 }),
+    nt("late", { parent_task_id: "top", start_date: "2026-10-11", end_date: "2026-10-19", progress: 0 })];
+  const L = nlay(t), s = row(L, "top");
+  assert.equal(s.bar.x + s.bar.width, row(L, "late").bar.x + row(L, "late").bar.width);
+  assert.equal(s.progress, 10);                                      // 1 day at 100 % and 9 days at 0 %
+  assert.deepEqual(L.rows.filter((r) => r.kind !== "phase").map((r) => r.id), ["self", "top", "early", "late"]);
+});
+test("nesting: a summary's bracket is drawn in the chart body", () => {
+  const e = load();
+  e.api.jcGanttDraw(e.host, e.api.jcGanttLayout({ tasks: nestFix(), phases: NEST_PH, links: [], today: TODAY, pxPerDay: 28, collapsed: new Set() }), {});
+  const g = find(e.host, (n) => hasClass(n, "gt-row-summary"));
+  assert.equal(g.length, 1);
+  assert.ok(find(g[0], (n) => n.tagName === "rect" && n.attrs["fill-opacity"] === "0.4").length === 1, "the span bracket");
+  assert.equal(find(g[0], (n) => hasClass(n, "gt-bar") || hasClass(n, "gt-prog")).length, 0, "a summary is a thin bracket, not a task bar");
+});
