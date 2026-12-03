@@ -44,6 +44,23 @@
 
 ---
 
+## Session 78 follow-up 5 - Collapse in the schedule window table (PR #212) (2026-12-03)
+
+**Master: `55e2d7c` (PR #212).** Deployed (index.html). Still NOT applied to prod: export `202610271200`, import `202610271300`, audit-reserved `202610290900`, the two `ALTER FUNCTION ... SET search_path` statements and the company lock `202612021000` (see follow-up 3, unchanged).
+
+**Merged (#212, read-only, no schema change):**
+- `schedWinRows(tasks, phases, collapsed)`: a task with children is a summary (`sum: true`); a collapsed summary hides its whole subtree. Hidden tasks are still marked seen, so the cycle fallback cannot bring them back as roots. A missing or non-Set `collapsed` shows everything (checked with `.has`, not `instanceof Set`, which fails across realms).
+- `schedWinRenderTable`: summary rows get a ▾/▸ button (`button.sw-chev`, `aria-expanded`, "Collapse/Expand <name>") and a bold name. The click calls `stopPropagation` (does not select the row), toggles the task id in `schedWin.collapsed` and redraws table and Gantt. The Gantt's `onToggle` now also redraws the table, so both share one fold state (phase ids in the same set are ignored by the table).
+- Tests: `schedule-window.test.mjs` +2 (332 total pass). Mutants: window 152/152 (10 new; 3 older ones refreshed because they quoted `schedWinRows(w.tasks, w.phases), byId` and the `walk(t, 0)` calls), gantt 79/79, table 54/54, kpi 31/31, guard-text 19/19, msp 80/80.
+
+**Not verified:** the table was not seen in a browser (the owner's ERP login is not used). Only the Gantt nesting was rendered, from the real renderer code with sample data in a local static page. Check with a job that has sub-tasks: Open schedule, fold a parent in the table and in the Gantt.
+
+**Known limits / next:** a summary row in the table still shows its stored dates, %, and slack, not the rolled-up ones the Gantt derives. Window EDITING (table cells, details pane, stale `updated_at` notice, read-only mode for users without write) is not started; spec in `docs/specs/project-portal/phase-a2-projectlibre.md`.
+
+**Housekeeping:** remove worktrees `gn`, `h9`, `h10` and `tc` once nothing needs them; `h8` is an empty folder Windows would not delete.
+
+---
+
 ## Session 78 follow-up 4 - Gantt and table nesting by parent_task_id (PR #210) (2026-12-03)
 
 **Master: `77c092b` (PR #210).** Deployed (index.html). Still NOT applied to prod: export `202610271200`, import `202610271300`, audit-reserved `202610290900`, the two `ALTER FUNCTION ... SET search_path` statements and the company lock `202612021000` (see follow-up 3, unchanged).
