@@ -44,6 +44,31 @@
 
 ---
 
+## Session 79 - Apply pack for all five pending prod steps (PR #215) (2026-12-08)
+
+**Master: `d26409b` (PR #215).** Files only (`supabase/`, `scripts/`), nothing deployed, nothing applied to prod. Still NOT applied to prod: export `202610271200`, import `202610271300`, audit-reserved `202610290900`, the two `ALTER FUNCTION ... SET search_path` statements and the company lock `202612021000`.
+
+**Merged (#215):** `supabase/apply-pack/` now covers every pending step, in this order. Each apply file is an exact copy of its migration; each `*_verify_*_rolled_back.sql` acts as a simulated writer and ends by raising `ROLLBACK_RESULT: PASS ...` (or FAIL), so nothing is saved; each has a rollback.
+- `00_precheck_readonly.sql`: the 4-row read-only pre-check (live `job_audit_log` CHECKs and policies, owner of `lock_job_baseline`, existing action types).
+- `05/06/95`: the two `search_path` ALTERs, their read-only verify and rollback.
+- `10/20/90`: export (already there). `30/31/91`: import. `40/41/92`: audit-reserved. `50/51/93`: company lock.
+- `README.md`: order, how to read each pre-check row, what each verify needs.
+- `scripts/verify-apply-pack.mjs`: fails when a pack copy drifts from its migration (proven by changing one line of a copy).
+- `supabase/apply-pack/prove.sh`: replays prod's current state (D0a, D0c audit, Phase A, a2a schema and status) on a throwaway Postgres 17, runs every step in order, every verify must PASS, and each of 31/41/51 must NOT pass before its migration (negative control), then every rollback and a re-apply. Success token `APPLY PACK PROVED`. Needs Docker Desktop; on this PC the docker CLI is under `%LOCALAPPDATA%\Programs\DockerDesktop\resources\bin` (not on PATH) and Docker Desktop had to be started first.
+
+**Findings while building it:**
+- Step 4 (audit-reserved) refuses on purpose when `job_audit_log` still has another permissive INSERT/ALL policy such as the legacy "authenticated users full access". Row 2 of the pre-check shows it before anything is applied. The stub order matters in `prove.sh`: the Phase A stub first, then the D0c audit stub and migration, otherwise the legacy policy survives.
+- If row 1 shows a CHECK on `action_type` that rejects `schedule_exported` / `schedule_imported`, widen it before step 2 or every web export fails with no fallback.
+- `51` reports its move check as skipped (not failed) when prod has no job with a schedule row or no second company.
+
+**Still blocked on the owner:** run `00_precheck_readonly.sql` in the Supabase SQL Editor and paste the 4 rows (the Supabase MCP is not connected). Then, one step at a time with the owner's yes each time: 05, 10, 30, 40, 50, each followed by its verify script and `get_advisors`.
+
+**Also open:** owner live checks in a browser (#201, #203, #205, #210, #212), rolled-up dates and % in the window table, window editing, A2b/A2c, Phases B-D.
+
+**Housekeeping:** remove worktrees `gn`, `h9`, `h10`, `tc`, `h11`, `h12`, `ap` and `h13` once merged (`h8` is an empty folder Windows would not delete).
+
+---
+
 ## Session 78 close - Where things stand and the next step (2026-12-03)
 
 **Master: `078aba4` (PR #213), the last code change is #212.** Nothing in this entry changes code or prod.
